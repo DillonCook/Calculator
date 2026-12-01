@@ -4,6 +4,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { getDealReadiness } from '@/lib/deal-readiness';
+import { readWorkoutSnapshot } from '@/lib/workout-snapshot';
+import { recordValidProperty, trackProductEvent } from '@/lib/product-analytics';
 import { getDebtTermIssues } from '@/lib/debt-terms';
 import { useDealEditor } from '@/lib/use-deal-editor';
 import {
@@ -22,6 +24,7 @@ import type { User } from '@supabase/supabase-js';
 import { AssumptionsPanel } from '@/components/dashboard/assumptions-panel';
 import { DealInputPanel } from '@/components/dashboard/deal-input-panel';
 import { DealWorkoutCard } from '@/components/dashboard/deal-workout-card';
+import { ProjectionStressTest } from '@/components/dashboard/projection-stress-test';
 import { DealsVaultPanel } from '@/components/dashboard/scenario-corner';
 import { StrategyComparison } from '@/components/dashboard/strategy-comparison';
 import { StrategyInputsWorkspace } from '@/components/dashboard/strategy-inputs-workspace';
@@ -517,7 +520,7 @@ const DigestMetricCard = memo(function DigestMetricCard({
   const isMobile = variant === 'mobile';
 
   return (
-    <article className={`scenario-digest-card dashboard-block min-w-0 rounded-lg ${isMobile ? 'px-2 py-1.5' : 'px-2.5 py-2'}`}>
+    <article className={`scenario-digest-card min-w-0 ${isMobile ? 'px-2 py-1.5' : 'px-2.5 py-2'}`}>
       <p className={`dashboard-meta truncate ${isMobile ? 'text-[10px]' : 'text-[11px]'}`}>{item.label}</p>
       <p
         key={`${item.key}-${item.value}`}
@@ -1038,7 +1041,7 @@ export default function HomePage() {
   const [prunedLocalCount, setPrunedLocalCount] = useState(0);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [onboardingStepIndex, setOnboardingStepIndex] = useState(0);
-  const pendingNewDealDraftRef = useRef<{ initialDealName: string; previousDealId: string; scenarioId: string } | null>(null);
+  const pendingNewDealDraftRef = useRef<{ initialDealName: string; previousDealId: string; previousPayload: DealInputModel; scenarioId: string } | null>(null);
 
   const showSyncFeedback = useCallback((message: string, tone: SyncFeedbackTone = 'info') => {
     setSyncFeedback({ message, tone });
@@ -1387,6 +1390,9 @@ export default function HomePage() {
     );
   }, [model]);
   const compactReadiness = useMemo(() => getDealReadiness(model, activeStrategy), [model, activeStrategy]);
+  useEffect(() => {
+    recordValidProperty(model, activeStrategy, activeDealId, saveStatus === 'saved');
+  }, [model, activeStrategy, activeDealId, saveStatus]);
   const debtIssues = getDebtTermIssues(model, activeStrategy);
   const financingNotice = debtIssues.length ? (
     <p role="alert" aria-label="Financing inputs" className="section-shell rounded-xl p-4 text-sm">
@@ -1566,7 +1572,12 @@ export default function HomePage() {
             value={percentFormatter.format(metricOutput.capRate)}
             numericValue={metricOutput.capRate}
             numericValueKind="percent"
-            helper="Annual NOI / current property value"
+            definitions={[{
+              term: 'Cap Rate',
+              description: activeStrategy === 'brrrr'
+                ? 'Annual operating NOI divided by modeled refinance ARV. Not measured when no refinance is modeled.'
+                : 'Annual NOI divided by the acquisition price or owned-property basis.',
+            }]}
             winner={metricModeLabel}
             layout={layout}
             inlineValueScale="large"
@@ -1579,7 +1590,14 @@ export default function HomePage() {
             value={percentFormatter.format(metricOutput.cashOnCashReturn)}
             numericValue={metricOutput.cashOnCashReturn}
             numericValueKind="percent"
-            helper="Annual cash flow / total cash invested"
+            definitions={[{
+              term: 'Cash on Cash',
+              description: activeStrategy === 'brrrr'
+                ? 'Annual modeled cash flow divided by cash left in the deal after the modeled refinance. A zero basis is not a measured return.'
+                : activeStrategy === 'flip'
+                  ? 'Net profit over the hold divided by all modeled cash invested in the flip.'
+                  : 'Annual cash flow divided by the initial cash invested for this strategy.',
+            }]}
             winner={metricModeLabel}
             layout={layout}
             inlineValueScale="large"
@@ -1909,7 +1927,7 @@ export default function HomePage() {
     });
     setActiveStrategy(nextUiState.activeStrategy);
     setCompactSelectedStrategies(nextUiState.projectionStrategies);
-    if (dealId) setActiveDealId(dealId);
+    if (dealId !== undefined) setActiveDealId(dealId);
   };
 
   const setLongTermTurnaroundEnabled = (enabled: boolean) => {
@@ -3016,6 +3034,7 @@ export default function HomePage() {
     const payload = attachDealUiState(
       {
         ...samplePayload,
+        analysis: { kind: 'sample', assumptionsReviewed: false },
         purchase: {
           ...samplePayload.purchase,
           dealName: sampleDealName
@@ -3120,11 +3139,13 @@ export default function HomePage() {
     setIsAuthMenuOpen(false);
     setIsSettingsOpen(false);
     setIsDesktopDealVaultOpen(false);
+    const previousPayload = attachDealUiState(model);
     const nextDeal = createNewDeal('', '', { openIdentityEditor: true, preserveBlankIdentity: true });
     if (!nextDeal) return;
     pendingNewDealDraftRef.current = {
       initialDealName: nextDeal.dealName,
       previousDealId: activeDealId,
+      previousPayload,
       scenarioId: nextDeal.scenarioId
     };
     setCompactMode('inputs');
@@ -3151,14 +3172,20 @@ export default function HomePage() {
       const nextDeals = removeDealFromVault(pendingDraft.scenarioId);
       setDeals(nextDeals);
 
-      const previousDeal = nextDeals.find((deal) => deal.scenarioId === pendingDraft.previousDealId) ?? nextDeals[0] ?? null;
+      const previousDeal = nextDeals.find((deal) => deal.scenarioId === pendingDraft.previousDealId);
+      const fallbackDeal = nextDeals[0];
       if (previousDeal) {
-        loadScenario(previousDeal.payload, previousDeal.scenarioId);
+        // Preserve edits made before the autosave timer ran.
+        loadScenario(pendingDraft.previousPayload, previousDeal.scenarioId);
+      } else if (!pendingDraft.previousDealId) {
+        loadScenario(pendingDraft.previousPayload, '');
+      } else if (fallbackDeal) {
+        loadScenario(fallbackDeal.payload, fallbackDeal.scenarioId);
       } else {
         setActiveDealId('');
       }
 
-      setSaveStatus('idle');
+      setSaveStatus(previousDeal ? 'saving' : 'idle');
       void (async () => {
         const ok = await syncScenarioDelete(pendingDraft.scenarioId);
         if (ok) {
@@ -3267,6 +3294,7 @@ export default function HomePage() {
       if (!error && slug) {
         const shortUrl = `${window.location.origin}/s/${slug}`;
         void trackAnalyticsEvent('share_link_created', { source: 'short_link', anchor, signedIn: true });
+        trackProductEvent('meaningful_share', model, activeStrategy);
         try {
           await navigator.clipboard.writeText(shortUrl);
           triggerHapticFeedback('success');
@@ -3292,6 +3320,7 @@ export default function HomePage() {
 
     const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
     void trackAnalyticsEvent('share_link_created', { source: 'url_param', anchor, signedIn: false });
+    trackProductEvent('meaningful_share', model, activeStrategy);
 
     try {
       await navigator.clipboard.writeText(url);
@@ -3305,6 +3334,7 @@ export default function HomePage() {
   };
 
   const applyDealWorkoutScenario = (scenario: DealWorkoutScenario) => {
+    trackProductEvent('workout_adjustment_applied', model, activeStrategy);
     triggerHapticFeedback('success');
     updateModel((current) => ({
       ...current,
@@ -3312,9 +3342,32 @@ export default function HomePage() {
         ...current.purchase,
         purchasePrice: scenario.adjustments.purchasePrice ?? current.purchase.purchasePrice,
         downPaymentPercent: scenario.adjustments.downPaymentPercent ?? current.purchase.downPaymentPercent
+      },
+      analysis: {
+        ...current.analysis,
+        assumptionsReviewed: false,
+        lastWorkout: readWorkoutSnapshot(current.purchase) ?? undefined
       }
     }));
   };
+
+  const undoLastWorkout = () => {
+    updateModel((current) => {
+      const snapshot = readWorkoutSnapshot(current.analysis?.lastWorkout);
+      if (!snapshot) return current;
+      return {
+        ...current,
+        purchase: { ...current.purchase, purchasePrice: snapshot.purchasePrice, downPaymentPercent: snapshot.downPaymentPercent },
+        analysis: { ...current.analysis, lastWorkout: undefined, assumptionsReviewed: false }
+      };
+    });
+  };
+
+  const workoutUndoAction = readWorkoutSnapshot(model.analysis?.lastWorkout) ? (
+    <button type="button" className="section-action mt-2 min-h-9 rounded-md px-2 text-xs font-medium" onClick={undoLastWorkout}>
+      Undo last workout change
+    </button>
+  ) : null;
 
   const signInWithGoogle = async () => {
     const supabase = getSupabaseClient();
@@ -4361,7 +4414,7 @@ export default function HomePage() {
   const renderSettingsActionsSection = ({ includeListingAction = false }: { includeListingAction?: boolean } = {}) => (
     <div className="settings-section settings-section-actions space-y-1.5">
       <p className="settings-section-kicker text-[11px] uppercase tracking-wide">Actions</p>
-      <div className="settings-action-stack grid gap-2">
+      <div className="settings-action-stack grid gap-0.5">
         {includeListingAction && model.purchase.listingUrl ? (
           <button
             type="button"
@@ -4369,7 +4422,7 @@ export default function HomePage() {
               triggerHapticFeedback('light');
               window.open(normalizeListingUrl(model.purchase.listingUrl), '_blank', 'noopener,noreferrer');
             }}
-            className="tap-feedback section-action section-action-utility btn-listing-active inline-flex w-full items-center justify-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-100"
+            className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
           >
             <span>View listing</span>
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -4384,7 +4437,7 @@ export default function HomePage() {
             triggerHapticFeedback('light');
             void shareCurrentDeal('mobile-menu-trigger');
           }}
-          className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Send link
         </button>
@@ -4392,16 +4445,16 @@ export default function HomePage() {
           type="button"
           onClick={() => {
             triggerHapticFeedback('light');
-            window.print();
+            window.open(printToPdfUrl, '_blank', 'noopener,noreferrer');
           }}
-          className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Print to PDF
         </button>
         <button
           type="button"
           onClick={() => openFeedbackComposer('settings')}
-          className="btn-primary btn-new-deal tap-feedback settings-feedback-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-semibold"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Send feedback
         </button>
@@ -4411,7 +4464,7 @@ export default function HomePage() {
             triggerHapticFeedback('light');
             setIsSettingsOpen(false);
           }}
-          className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Help &amp; methodology
         </Link>
@@ -4421,7 +4474,7 @@ export default function HomePage() {
             triggerHapticFeedback('light');
             loadSampleDeal();
           }}
-          className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Load sample deal
         </button>
@@ -4431,7 +4484,7 @@ export default function HomePage() {
             triggerHapticFeedback('light');
             replayQuickTutorial();
           }}
-          className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Replay quick tutorial
         </button>
@@ -4439,7 +4492,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={openInstallPromptFromSettings}
-            className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+            className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
           >
             Download the app!
           </button>
@@ -4451,7 +4504,7 @@ export default function HomePage() {
             resetOutputOrderingPreferences();
             resetSettingsDefaults();
           }}
-          className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+          className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
         >
           Reset settings and order
         </button>
@@ -4495,12 +4548,9 @@ export default function HomePage() {
                   type="button"
                   onClick={() => toggleDefaultProjectionStrategy(strategy)}
                   aria-pressed={isSelected}
-                  className={`tap-feedback rounded-lg border px-2.5 py-2 text-left text-[11px] font-medium transition ${
-                    isSelected
-                      ? 'settings-chip-active'
-                      : 'section-action section-action-utility settings-action-button'
-                  }`}
+                  className="tap-feedback settings-menu-item settings-projection-choice px-2.5 py-2 text-left text-[11px] font-medium"
                 >
+                  <span className="settings-projection-check" aria-hidden="true">{isSelected ? '✓' : ''}</span>
                   {activeStrategyLabels[strategy]}
                 </button>
               );
@@ -4511,7 +4561,7 @@ export default function HomePage() {
 
       <div className="settings-section settings-section-appearance space-y-1.5">
         <p className="settings-section-kicker text-[11px] uppercase tracking-wide">Appearance</p>
-        <div className="section-inner flex items-center justify-between gap-3 rounded-lg px-2.5 py-2">
+        <div className="settings-row flex items-center justify-between gap-3 py-2">
           <span className="settings-row-label text-xs">Theme</span>
           <button
             type="button"
@@ -4525,9 +4575,9 @@ export default function HomePage() {
             {isLightMode ? 'Light mode' : 'Dark mode'}
           </button>
         </div>
-        <div className="section-inner flex items-center justify-between gap-3 rounded-lg px-2.5 py-2">
+        <div className="settings-row flex items-center justify-between gap-3 py-2">
           <span className="settings-row-label text-xs">Workspace view</span>
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/15 p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 p-1">
             {workspaceViewModeOptions.map((option) => {
               const isSelected = workspaceViewMode === option.value;
 
@@ -4550,7 +4600,7 @@ export default function HomePage() {
             })}
           </div>
         </div>
-        <div className="section-inner flex items-center justify-between gap-3 rounded-lg px-2.5 py-2">
+        <div className="settings-row flex items-center justify-between gap-3 py-2">
           <span className="settings-row-label text-xs">Quick scan</span>
           <button
             type="button"
@@ -4564,7 +4614,7 @@ export default function HomePage() {
             {isQuickScanVisible ? 'Shown' : 'Hidden'}
           </button>
         </div>
-        <div className="section-inner flex items-center justify-between gap-3 rounded-lg px-2.5 py-2">
+        <div className="settings-row flex items-center justify-between gap-3 py-2">
           <span className="settings-row-label text-xs">Core KPI order</span>
           <button
             type="button"
@@ -4579,12 +4629,12 @@ export default function HomePage() {
           </button>
         </div>
         {isHeadlineMetricOrderEditorOpen ? (
-          <div className="settings-kpi-editor section-inner space-y-1 rounded-lg p-2">
+          <div className="settings-kpi-editor">
             {orderedHeadlineMetricIds.map((metricId, index) => {
               const metricLabel = headlineMetricOptions.find((option) => option.id === metricId)?.label ?? metricId;
 
               return (
-                <div key={`settings-kpi-order-${metricId}`} className="section-inner-muted flex items-center justify-between gap-2 rounded-md px-2 py-1.5">
+                <div key={`settings-kpi-order-${metricId}`} className="flex items-center justify-between gap-2 py-1.5">
                   <p className="truncate text-xs text-slate-200">
                     {index + 1}. {metricLabel}
                   </p>
@@ -4617,21 +4667,21 @@ export default function HomePage() {
 
       <div className="settings-section settings-section-data space-y-1.5">
         <p className="settings-section-kicker text-[11px] uppercase tracking-wide">Data safety</p>
-        <div className="section-inner space-y-2 rounded-lg px-2.5 py-2">
+        <div className="space-y-2 py-2">
           <p className="settings-row-label text-xs">{syncStatusLabel}</p>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+          <div className="grid grid-cols-2 gap-0.5 md:grid-cols-3">
             <button
               type="button"
               onClick={() => void retryCloudSync()}
               disabled={!currentUser || isRetryingCloudSync}
-              className="tap-feedback section-action section-action-utility settings-action-button rounded-lg px-2.5 py-2 text-left text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="tap-feedback settings-menu-item px-2.5 py-2 text-left text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isRetryingCloudSync ? 'Retrying...' : 'Retry cloud sync'}
             </button>
             <button
               type="button"
               onClick={exportDealVaultBackup}
-              className="tap-feedback section-action section-action-utility settings-action-button rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+              className="tap-feedback settings-menu-item px-2.5 py-2 text-left text-xs font-medium"
             >
               Export backup
             </button>
@@ -4641,7 +4691,7 @@ export default function HomePage() {
                 triggerHapticFeedback('light');
                 importBackupInputRef.current?.click();
               }}
-              className="tap-feedback section-action section-action-utility settings-action-button rounded-lg px-2.5 py-2 text-left text-xs font-medium"
+              className="tap-feedback settings-menu-item px-2.5 py-2 text-left text-xs font-medium"
             >
               Import backup
             </button>
@@ -5166,7 +5216,7 @@ export default function HomePage() {
           onApply={applyDealWorkoutScenario}
         />
       )}
-
+      {workoutUndoAction}
     </>
   );
 
@@ -5239,6 +5289,7 @@ export default function HomePage() {
         </div>
       </section>
 
+      <ProjectionStressTest model={model} strategy={activeStrategy} strategyLabel={activeModeLabel} output={activeOutput} />
       <StrategyComparison
         data={result}
         input={model}
@@ -5254,7 +5305,7 @@ export default function HomePage() {
     <>
       <MobileSheet open={compactSheetView === 'deals'} title="Deals" onClose={() => setCompactSheetView(null)}>
         <div className="mobile-sheet-stack space-y-4">
-          <section className="section-shell section-shell-utility flex h-[min(62dvh,540px)] flex-col rounded-2xl p-3">
+          <section className="vault-content flex h-[min(62dvh,540px)] flex-col">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs uppercase tracking-[0.16em] text-muted">Deal Vault</p>
@@ -5291,13 +5342,12 @@ export default function HomePage() {
 
             {displayedCompactDeals.length > 0 ? (
               <div className="scrollbar-premium mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
-                <div className="space-y-2">
+                <div>
                   {displayedCompactDeals.map((deal) => (
                     <article
                       key={`compact-recent-${deal.scenarioId}`}
-                      className={`rounded-xl border p-3 ${
-                        deal.scenarioId === activeDealId ? 'accent-edge accent-edge-utility' : 'section-inner'
-                      }`}
+                      className="vault-deal-row px-2.5 py-2.5"
+                      data-active={deal.scenarioId === activeDealId}
                     >
                       <button
                         type="button"
@@ -5349,7 +5399,7 @@ export default function HomePage() {
               </div>
             ) : (
               <div className="mt-3 flex min-h-0 flex-1 items-center">
-                <p className="section-inner w-full rounded-xl border-dashed px-3 py-2 text-sm text-muted">
+                <p className="w-full px-3 py-2 text-sm text-muted">
                   {compactDealsSearch.trim()
                     ? 'No deals match this search.'
                     : 'No saved deals yet. Start with a blank one or load the sample deal.'}
@@ -5439,16 +5489,16 @@ export default function HomePage() {
 
       <MobileSheet open={compactSheetView === 'menu'} title="Settings" onClose={() => setCompactSheetView(null)}>
         <div className="mobile-sheet-stack settings-mobile-stack space-y-4">
-          <section className="settings-deal-tools-section settings-menu-shell section-shell section-shell-utility rounded-2xl p-3">
+          <section className="settings-deal-tools-section">
             {renderSettingsActionsSection({ includeListingAction: true })}
           </section>
 
-          <section className="settings-preferences-section settings-menu-shell section-shell section-shell-utility rounded-2xl p-3">
+          <section className="settings-preferences-section">
             <p className="mb-3 text-xs uppercase tracking-[0.16em] text-muted">Preferences</p>
             {renderSettingsMenuContent({ includeActions: false })}
           </section>
 
-          <section className="settings-account-section section-shell section-shell-utility rounded-2xl p-3">
+          <section className="settings-account-section">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs uppercase tracking-[0.16em] text-muted">Account</p>
@@ -6139,6 +6189,7 @@ export default function HomePage() {
                 onApply={applyDealWorkoutScenario}
               />
             )}
+            {workoutUndoAction}
           </section>
         </div>}
       </section>
@@ -6264,14 +6315,6 @@ export default function HomePage() {
 
   return (
     <main className={`app-shell-fade relative isolate min-h-screen overflow-x-clip px-3 py-5 sm:px-4 md:px-5 lg:px-6 xl:px-8 2xl:px-10${isLightMode ? ' theme-light' : ''}`}>
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 z-0 ${
-          isLightMode
-            ? 'bg-[linear-gradient(135deg,rgba(243,151,76,0.22)_0%,rgba(243,151,76,0.1)_16%,rgba(118,167,222,0.08)_42%,transparent_76%)]'
-            : 'bg-[linear-gradient(135deg,rgba(244,145,48,0.26)_0%,rgba(244,145,48,0.12)_18%,rgba(92,150,220,0.1)_44%,transparent_78%)]'
-        }`}
-      />
       <div className="relative z-10 mx-auto max-w-[112rem] space-y-5">
         {isMobileViewport ? (
           <header className={`app-header-shell section-shell section-shell-utility relative z-[70] rounded-2xl p-4 shadow-soft backdrop-blur${isHeaderModalOpen ? ' pointer-events-none' : ''}`}>
@@ -6656,7 +6699,7 @@ export default function HomePage() {
                       {isSettingsOpen ? (
                         <div id="settings-menu-desktop" className="settings-menu-shell section-shell section-shell-utility absolute right-0 top-10 z-[136] w-[52rem] max-w-[calc(100vw-1rem)] rounded-xl p-3 shadow-soft backdrop-blur">
                           {isAdminOwner ? (
-                            <div className="settings-section mb-3 space-y-2 rounded-xl border border-white/10 bg-white/[0.035] p-3">
+                            <div className="settings-section settings-owner-row mb-3 space-y-2">
                               <div className="flex items-center justify-between gap-3">
                                 <div className="min-w-0">
                                   <p className="settings-section-kicker text-[11px] uppercase tracking-wide">Owner account</p>
@@ -6880,6 +6923,7 @@ export default function HomePage() {
                   onApply={applyDealWorkoutScenario}
                 />
               )}
+              {workoutUndoAction}
             </div>
             </div>
           </div>
@@ -7216,7 +7260,10 @@ export default function HomePage() {
               ) : (
                 <>
                   <div className="desktop-analysis-grid">
-                    <div className="desktop-analysis-projections min-w-0">{desktopPerformanceDashboard}</div>
+                    <div className="desktop-analysis-projections min-w-0">
+                      {desktopPerformanceDashboard}
+                      {desktopWorkspaceMode === 'projection' ? <ProjectionStressTest model={model} strategy={activeStrategy} strategyLabel={activeModeLabel} output={activeOutput} /> : null}
+                    </div>
                     {desktopWorkspaceMode === 'projection' ? (
                       <div ref={irrStreamRef} className="desktop-analysis-timeline min-w-0">
                         <TimelineCard

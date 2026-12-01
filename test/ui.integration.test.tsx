@@ -23,7 +23,8 @@ const authMockState = vi.hoisted(() => ({
   passwordUpdateCalls: [] as Array<{ password: string }>,
   cloudUpsertCalls: [] as Array<{ userId: string; scenarioId: string; dealName: string; updatedAt: string }>,
   cloudDeleteCalls: [] as Array<{ userId: string; scenarioId: string }>,
-  shareInsertCalls: [] as Array<Record<string, unknown>>
+  shareInsertCalls: [] as Array<Record<string, unknown>>,
+  cloudFetchBarrier: null as Promise<void> | null
 }));
 
 vi.mock('../lib/supabaseClient', () => ({
@@ -103,7 +104,10 @@ vi.mock('../lib/supabaseClient', () => ({
 }));
 
 vi.mock('../lib/cloud-scenarios-sync', () => ({
-  fetchSupabaseScenarios: async () => ({ scenarios: [], error: null }),
+  fetchSupabaseScenarios: async () => {
+    if (authMockState.cloudFetchBarrier) await authMockState.cloudFetchBarrier;
+    return { scenarios: [], error: null };
+  },
   upsertSupabaseScenario: async (userId: string, scenario: { scenarioId: string; dealName: string; updatedAt: string }) => {
     authMockState.cloudUpsertCalls.push({ userId, scenarioId: scenario.scenarioId, dealName: scenario.dealName, updatedAt: scenario.updatedAt });
     return null;
@@ -220,6 +224,7 @@ describe('dashboard integration', () => {
     authMockState.cloudUpsertCalls = [];
     authMockState.cloudDeleteCalls = [];
     authMockState.shareInsertCalls = [];
+    authMockState.cloudFetchBarrier = null;
     setScenarioStorageOwner(null);
     window.localStorage.clear();
     window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
@@ -538,6 +543,119 @@ describe('dashboard integration', () => {
     expect(within(dialog).getByLabelText('Deal name')).toHaveValue('');
     expect(screen.getByLabelText('Purchase price')).toHaveValue(0);
     expect(screen.getByLabelText('Rehab budget')).toHaveValue(0);
+  });
+
+  it('keeps unsaved edits when a blank new deal is canceled', async () => {
+    window.localStorage.clear();
+    render(<HomePage />);
+    const user = userEvent.setup();
+    await screen.findByRole('button', { name: 'Open deal vault' });
+    fireEvent.change(screen.getByLabelText('Purchase price', { selector: 'input' }), {target: {value: '333333'}});
+    expect(screen.getByLabelText('Purchase price', { selector: 'input' })).toHaveValue(333333);
+    await user.click(screen.getByRole('button', { name: 'New deal' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Deal identity' })).getByRole('button', {name:'Close'}));
+    expect(screen.getByLabelText('Purchase price', { selector: 'input' })).toHaveValue(333333);
+  });
+
+  it('lets a user undo a previously saved workout without changing other inputs', async () => {
+    const { buildSampleDealPayload } = await import('@/lib/deal-templates');
+    const model = buildSampleDealPayload();
+    const record = createScenarioRecord({...model, analysis:{lastWorkout:{purchasePrice:333333,downPaymentPercent:0.3}}});
+    writeScenarios([record]);
+    render(<HomePage />);
+    const user = userEvent.setup();
+    const undo = await screen.findByRole('button', { name: 'Undo last workout change' });
+    await user.click(undo);
+    expect(screen.getByLabelText('Purchase price', {selector:'input'})).toHaveValue(333333);
+    expect(screen.queryByRole('button', { name: 'Undo last workout change' })).not.toBeInTheDocument();
+  });
+
+  it('shows isolated income, cost, and exit stress tests inside Projection', async () => {
+    seedDesktopKpiDeal();
+    render(<HomePage />);
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Desktop workspace sections'})).getByRole('button',{name:'Projection'}));
+    fireEvent.click(await screen.findByText('What if income, costs, or sale price change?'));
+    expect(screen.getByRole('group',{name:'Base scenario outcomes'})).toBeInTheDocument();
+    const downside = screen.getByRole('group',{name:'Conservative scenario outcomes'});
+    const original = downside.textContent;
+    fireEvent.change(screen.getByLabelText('Conservative exit value change %'),{target:{value:'-50'}});
+    expect(downside.textContent).not.toBe(original);
+  });
+
+  it('opens the current deal report from compact Print to PDF instead of printing settings', async () => {
+    setViewport(390);
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    try {
+      render(<HomePage />);
+      window.dispatchEvent(new Event('resize'));
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Open settings' }));
+      const dialog = screen.getByRole('dialog', { name: 'Settings' });
+      await user.click(within(dialog).getByRole('button', { name: 'Print to PDF' }));
+      expect(print).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledWith(expect.stringMatching(/^\/print\?scenario=.+&strategy=/), '_blank', 'noopener,noreferrer');
+      const { decodeScenario } = await import('@/lib/scenario-storage');
+      const href = String(open.mock.calls[0][0]);
+      const params = new URL(href, 'https://www.dealcooker.app').searchParams;
+      expect(decodeScenario(params.get('scenario') ?? '')?.payload.purchase.dealName).toBe('Test Seed Deal');
+      expect(params.get('strategy')).toBe('longTerm');
+    } finally {
+      open.mockRestore();
+      print.mockRestore();
+    }
+  });
+
+  it('offers the active strategy stress test in mobile Projections', async () => {
+    seedDesktopKpiDeal();
+    setViewport(390);
+    render(<HomePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Projections' }));
+    fireEvent.click(await screen.findByText('What if income, costs, or sale price change?'));
+    expect(screen.getByRole('group', { name: 'Conservative scenario outcomes' })).toBeInTheDocument();
+  });
+
+  it('does not attach a canceled first-deal ID to later sharing', async () => {
+    window.localStorage.clear();
+    authMockState.user = { id: 'first-draft-owner', email: 'first-draft@example.test' };
+    // Hold the initial fetch so there truly is no previously saved first deal.
+    authMockState.cloudFetchBarrier = new Promise<void>(() => {});
+    render(<HomePage />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open deal vault' })).toHaveTextContent('0 saved deals'));
+    fireEvent.change(screen.getByLabelText('Purchase price', { selector: 'input' }), { target: { value: '333333' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New deal' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Deal identity' })).getByRole('button', { name: 'Close' }));
+    expect(screen.getByLabelText('Purchase price', { selector: 'input' })).toHaveValue(333333);
+    fireEvent.change(screen.getByLabelText('Purchase price', { selector: 'input' }), { target: { value: '355555' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send link' }));
+    await waitFor(() => expect(authMockState.shareInsertCalls).toHaveLength(1));
+    expect(authMockState.shareInsertCalls[0]).not.toHaveProperty('scenario_id');
+    expect(authMockState.shareInsertCalls[0]).toHaveProperty('payload_snapshot.purchase.purchasePrice', 355555);
+  });
+
+  it.each([390, 1280])('keeps Workout Undo in Commercial at %dpx', async (width) => {
+    const { buildSampleDealPayload } = await import('@/lib/deal-templates');
+    const model = buildSampleDealPayload();
+    model.uiState = { activeStrategy: 'purchase', projectionStrategies: ['purchase'] };
+    model.analysis = { lastWorkout: { purchasePrice: 333333, downPaymentPercent: 0.3 } };
+    writeScenarios([createScenarioRecord(model)]);
+    setViewport(width);
+    render(<HomePage />);
+    if (width === 390) fireEvent.click(await screen.findByRole('button', { name: 'Results' }));
+    expect(await screen.findByText('Underwriting signals')).toBeInTheDocument();
+    const undo = screen.getByRole('button', { name: 'Undo last workout change' });
+    fireEvent.click(undo);
+    expect(screen.queryByRole('button', { name: 'Undo last workout change' })).not.toBeInTheDocument();
+  });
+
+  it('describes the cap rate acquisition basis and BRRRR post-refinance cash basis', async () => {
+    seedDesktopKpiDeal();
+    render(<HomePage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cap Rate definitions' }));
+    expect(screen.getByText(/acquisition price or owned-property basis/i)).toBeInTheDocument();
+    fireEvent.click(getStrategyButton('BRRRR'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cash on Cash definitions' }));
+    expect(screen.getByText(/cash left in the deal/i)).toBeInTheDocument();
   });
 
   it('discards an untouched blank new deal when the identity modal is closed', async () => {

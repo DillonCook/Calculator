@@ -123,7 +123,7 @@ export function DealsVaultPanel({
   };
 
   return (
-    <section className="section-shell section-shell-utility rounded-3xl p-4 lg:p-5">
+    <section className="vault-content">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold text-slate-100">Recent scenarios</h2>
@@ -140,7 +140,7 @@ export function DealsVaultPanel({
         </div>
       </div>
 
-      <div className="section-inner mt-4 rounded-2xl p-3.5">
+      <div className="mt-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <label className="block flex-1">
             <span className="sr-only">Search deals</span>
@@ -183,7 +183,7 @@ export function DealsVaultPanel({
         </div>
 
         {dialogMode ? (
-          <section className="section-inner mt-3 rounded-2xl p-3.5">
+          <section className="vault-editor mt-3 py-3.5">
             <p className="section-eyebrow-utility text-xs uppercase tracking-[0.16em]">Duplicate active deal</p>
             <div className="mt-3 grid gap-2.5">
               <label className="space-y-1">
@@ -231,11 +231,11 @@ export function DealsVaultPanel({
 
         <div className="scrollbar-premium mt-3 max-h-[28rem] overflow-y-auto pr-1">
           {visibleDeals.length === 0 ? (
-            <div className="section-inner rounded-xl border-dashed px-4 py-6 text-center text-sm text-muted">
+            <div className="px-4 py-6 text-center text-sm text-muted">
               {hasSearchQuery ? 'No deals match this search.' : 'No saved deals yet. Start with a blank or sample deal.'}
             </div>
           ) : (
-            <div className="space-y-2">
+            <div>
               {visibleDeals.map((deal) => {
                 const isActive = deal.scenarioId === activeDealId;
                 const listingSource = formatListingSource(deal.payload.purchase.listingUrl || null);
@@ -243,9 +243,8 @@ export function DealsVaultPanel({
                 return (
                   <div
                     key={deal.scenarioId}
-                    className={`tap-feedback flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                      isActive ? 'accent-edge accent-edge-utility' : 'section-inner hover:bg-white/[0.08]'
-                    }`}
+                    className="vault-deal-row flex w-full items-center justify-between gap-3 px-3 py-3 text-left transition-colors"
+                    data-active={isActive}
                   >
                     <button
                       type="button"

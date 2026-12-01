@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { getDebtTermIssues } from '@/lib/debt-terms';
+import { getCapitalTiming } from '@/lib/mainstream-insights';
+import { currencyFormatter } from '@/lib/formatters';
 
 import { PrintActions } from '@/components/print/print-actions';
 import { calculateDeal } from '@/lib/engine/deal-engine';
@@ -79,6 +81,8 @@ export default async function PrintPage({ searchParams }: PrintPageProps) {
   if(debtIssues.length) return <main className="print-shell p-6"><h1>Unable to open this report</h1><p>Correct the following financing inputs in the editable deal:</p><ul>{debtIssues.map(issue=><li key={issue}>{issue}</li>)}</ul></main>;
   const result = calculateDeal(model);
   const report = createPdfReportSchema(model, result, strategy);
+  const capital = getCapitalTiming(result[strategy]);
+  const isSample = model.analysis?.kind === 'sample' || model.purchase.dealName.includes('Sample Deal');
   const primaryMetricLabel = report.strategyHighlights.rows[0]?.label ?? 'Primary Metric';
   const primaryMetricValue = report.strategyHighlights.rows[0]?.value ?? '-';
   const headlineMetrics = [
@@ -117,6 +121,15 @@ export default async function PrintPage({ searchParams }: PrintPageProps) {
         </header>
 
         <div className="px-3 py-3 sm:px-5 sm:py-4 print:px-3 print:py-3">
+          <section aria-label="Assumptions and goals" className="mb-3 border-b border-slate-200 pb-3 text-xs leading-relaxed text-slate-700">
+            <h2 className="font-semibold text-slate-900">Assumptions and goals</h2>
+            <p>{isSample ? 'Fictional sample. ' : ''}Modeled estimates before income tax, not guarantees.</p>
+            <p>Property tax: {model.purchase.propertyTaxAnnualOverride === null ? 'estimated' : 'entered'} · Insurance: {model.purchase.insuranceAnnualOverride === null ? 'estimated' : 'entered'}. Confirm actual costs and income.</p>
+            {capital.futureContributions > 0 ? <p>Additional cash during the hold: {currencyFormatter.format(capital.futureContributions)}.</p> : null}
+            {capital.saleShortfall > 0 ? <p>Additional cash required at sale: {currencyFormatter.format(capital.saleShortfall)}.</p> : null}
+            {strategy === 'longTerm' && model.longTerm.tenantPlacementFeePercent > 0 ? <p>The tenant placement fee is informational and is not deducted from returns.</p> : null}
+            <p>See Executive Summary for the numerical goals and modeled results.</p>
+          </section>
           <div className="print-tight-grid grid gap-3 lg:grid-cols-2 print:grid-cols-2">
             <ReportSectionCard title={report.summary.title} rows={report.summary.rows} />
             <ReportSectionCard title={report.strategyHighlights.title} rows={report.strategyHighlights.rows} />
