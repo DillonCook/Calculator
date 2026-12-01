@@ -1,16 +1,11 @@
 'use client';
-import { getDealReadiness } from '@/lib/deal-readiness';
-import { getDebtTermIssues } from '@/lib/debt-terms';
-import { recordValidProperty, trackProductEvent } from '@/lib/product-analytics';
-import { useDealEditor } from '@/lib/use-deal-editor';
-import { buildNewDealPayload, buildSampleDealPayload, SAMPLE_DEAL_NAME } from '@/lib/deal-templates';
-import { DecisionBrief } from '@/components/dashboard/decision-brief';
-import { DealQuickStart } from '@/components/dashboard/deal-quick-start';
-import { ExperienceSwitch, useExperienceMode } from '@/components/dashboard/experience-mode';
 
 import Link from 'next/link';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
+import { getDealReadiness } from '@/lib/deal-readiness';
+import { getDebtTermIssues } from '@/lib/debt-terms';
+import { useDealEditor } from '@/lib/use-deal-editor';
 import {
   memo,
   useCallback,
@@ -54,6 +49,7 @@ import { calculateDeal } from '@/lib/engine/deal-engine';
 import { calculateCashToClose } from '@/lib/engine/finance';
 import { type DealWorkoutScenario } from '@/lib/engine/deal-workout';
 import {
+  defaultDealInput,
   isStrategyKey,
   normalizeProjectionStrategySelection,
   strategyKeyOrder,
@@ -159,7 +155,7 @@ const FEEDBACK_MESSAGE_MAX_LENGTH = 1600;
 const DEAL_REVIEW_NOTES_MAX_LENGTH = 1800;
 const DEAL_REVIEW_SUBMISSIONS_ENABLED = false;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
+const SAMPLE_DEAL_NAME = 'Tampa Duplex - Sample Deal';
 const anonymousDealLimitMessage = `Sign in to save more than ${ANONYMOUS_DEAL_LIMIT} deals. You can still open, edit, export, or delete existing saved deals.`;
 const headlineMetricKeySet = new Set<HeadlineMetricId>(headlineMetricOptions.map((option) => option.id));
 const compactDealDateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
@@ -526,7 +522,6 @@ const DigestMetricCard = memo(function DigestMetricCard({
       <p
         key={`${item.key}-${item.value}`}
         className={`scenario-digest-value ${isMobile ? 'mt-0.5 text-xs leading-tight' : 'mt-1 text-sm'} truncate font-semibold text-slate-100`}
-        data-value-tone={item.rawValue === undefined || !Number.isFinite(item.rawValue) ? undefined : item.rawValue < (item.rawKind === 'ratio' ? 1 : 0) ? 'negative' : item.rawValue > (item.rawKind === 'ratio' ? 1 : 0) ? 'positive' : 'neutral'}
         style={getDigestMetricStyle(item)}
       >
         {item.value}
@@ -831,14 +826,125 @@ function ReserveModeTooltip({ strategy, includeReserves }: { strategy: StrategyK
 
 
 
+const cloneDefaultDealPayload = (): DealInputModel => ({
+  ...defaultDealInput,
+  purchase: { ...defaultDealInput.purchase },
+  commercial: { ...defaultDealInput.commercial },
+  longTerm: {
+    ...defaultDealInput.longTerm,
+    turnaround: { ...defaultDealInput.longTerm.turnaround }
+  },
+  airbnb: { ...defaultDealInput.airbnb },
+  padSplit: { ...defaultDealInput.padSplit },
+  brrrr: { ...defaultDealInput.brrrr },
+  flip: { ...defaultDealInput.flip },
+  variableExpenses: defaultDealInput.variableExpenses.map((expense) => ({
+    ...expense,
+    appliesTo: { ...expense.appliesTo }
+  })),
+  assumptions: { ...defaultDealInput.assumptions }
+});
 
+const buildNewDealPayload = (dealName: string, listingUrl = ''): DealInputModel => {
+  const base = cloneDefaultDealPayload();
+
+  return {
+    ...base,
+    purchase: {
+      ...base.purchase,
+      dealName,
+      listingUrl,
+      purchasePrice: 0,
+      rehabBudget: 0,
+      arv: 0
+    },
+    commercial: {
+      ...base.commercial,
+      averageBaseRentPerSqftYear: 0,
+      nnnRecoveryPerSqftYear: 0
+    },
+    longTerm: {
+      ...base.longTerm,
+      grossRentMonthly: 0,
+      turnaround: {
+        ...base.longTerm.turnaround,
+        stabilizedGrossRentMonthly: 0
+      }
+    },
+    airbnb: {
+      ...base.airbnb,
+      adr: 0
+    },
+    padSplit: {
+      ...base.padSplit,
+      avgWeeklyRatePerRoom: 0
+    }
+  };
+};
+
+const buildSampleDealPayload = (): DealInputModel => {
+  const base = cloneDefaultDealPayload();
+
+  return {
+    ...base,
+    purchase: {
+      ...base.purchase,
+      dealName: SAMPLE_DEAL_NAME,
+      listingUrl: '',
+      purchasePrice: 285000,
+      rehabBudget: 25000,
+      arv: 340000
+    },
+    commercial: {
+      ...base.commercial,
+      grossLeasableAreaSqft: 9000,
+      occupiedSqft: 8100,
+      averageBaseRentPerSqftYear: 28,
+      nnnRecoveryPerSqftYear: 9
+    },
+    longTerm: {
+      ...base.longTerm,
+      grossRentMonthly: 3200,
+      otherIncomeMonthly: 75,
+      turnaround: {
+        ...base.longTerm.turnaround,
+        enabled: true,
+        stabilizedGrossRentMonthly: 3600,
+        additionalIncomeMonthly: 100,
+        rehabBudgetForStabilization: 25000
+      }
+    },
+    airbnb: {
+      ...base.airbnb,
+      adr: 185,
+      occupancyPercent: 0.66
+    },
+    padSplit: {
+      ...base.padSplit,
+      rentableRooms: 5,
+      avgWeeklyRatePerRoom: 215
+    },
+    brrrr: {
+      ...base.brrrr,
+      holdingMonths: 6,
+      rehabOverride: 25000,
+      arvOverride: 340000
+    },
+    flip: {
+      ...base.flip,
+      holdingMonths: 5,
+      rehabOverride: 25000,
+      arvOverride: 340000
+    }
+  };
+};
 const defaultNewDealStrategyFallback: StrategyKey = 'longTerm';
 const defaultProjectionStrategySelectionFallback: StrategyKey[] = [defaultNewDealStrategyFallback];
 const areStrategySelectionsEqual = (left: StrategyKey[], right: StrategyKey[]) =>
   left.length === right.length && left.every((strategy, index) => strategy === right[index]);
 
 export default function HomePage() {
-  const {model,setModel,updateModel} = useDealEditor(() => buildNewDealPayload('New Deal'),()=>{if(activeDealId)setSaveStatus('saving');});
+  const { model, setModel, updateModel } = useDealEditor(() => buildNewDealPayload('New Deal'), () => { if (activeDealId) setSaveStatus('saving'); });
   const [activeStrategy, setActiveStrategy] = useState<StrategyKey>(
     defaultNewDealStrategyFallback
   );
@@ -931,15 +1037,8 @@ export default function HomePage() {
   const [baselineUpsertsCount, setBaselineUpsertsCount] = useState(0);
   const [prunedLocalCount, setPrunedLocalCount] = useState(0);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
-  const [quickStartDismissed,setQuickStartDismissed] = useState(false);
-  const [quickStartEntryStrategy,setQuickStartEntryStrategy] = useState<'longTerm'|'airbnb'|'flip'|undefined>(undefined);
-  const [quickStartResultFocusPending,setQuickStartResultFocusPending] = useState(false);
-  const quickStartResultHeadingRef = useRef<HTMLHeadingElement>(null);
-  const { mode: experienceMode, selectMode: selectExperienceMode, isPro } = useExperienceMode();
-  const quickStartAvailable = !quickStartDismissed && model.purchase.ownershipMode === 'purchase' && model.purchase.purchasePrice <= 0;
-  const showQuickStart = !isPro && quickStartAvailable;
   const [onboardingStepIndex, setOnboardingStepIndex] = useState(0);
-  const pendingNewDealDraftRef = useRef<{ initialDealName: string; previousDealId: string; previousPayload: DealInputModel; scenarioId: string } | null>(null);
+  const pendingNewDealDraftRef = useRef<{ initialDealName: string; previousDealId: string; scenarioId: string } | null>(null);
 
   const showSyncFeedback = useCallback((message: string, tone: SyncFeedbackTone = 'info') => {
     setSyncFeedback({ message, tone });
@@ -1288,7 +1387,12 @@ export default function HomePage() {
     );
   }, [model]);
   const compactReadiness = useMemo(() => getDealReadiness(model, activeStrategy), [model, activeStrategy]);
-  useEffect(()=>{recordValidProperty(model,activeStrategy,activeDealId,saveStatus==='saved');},[model,activeStrategy,activeDealId,saveStatus]);
+  const debtIssues = getDebtTermIssues(model, activeStrategy);
+  const financingNotice = debtIssues.length ? (
+    <p role="alert" aria-label="Financing inputs" className="section-shell rounded-xl p-4 text-sm">
+      Correct these financing inputs to see results: {debtIssues.join(', ')}. Enter terms in years; 0.5 means six months.
+    </p>
+  ) : null;
   const currentOnboardingSteps = isMobileViewport ? mobileOnboardingSteps : desktopOnboardingSteps;
   const onboardingTargetLayoutKey = `${workspaceViewMode}:${compactMode}:${compactInputSection}:${compactSheetView ?? 'closed'}:${desktopWorkspaceMode}:${desktopInputSection}`;
   const compactSortedDeals = useMemo(
@@ -1462,7 +1566,7 @@ export default function HomePage() {
             value={percentFormatter.format(metricOutput.capRate)}
             numericValue={metricOutput.capRate}
             numericValueKind="percent"
-            helper={isPro ? undefined : metricOutput.strategy==='brrrr' ? "Annual NOI / refinance ARV" : "Annual NOI / acquisition price or owned basis"}
+            helper="Annual NOI / current property value"
             winner={metricModeLabel}
             layout={layout}
             inlineValueScale="large"
@@ -1475,7 +1579,7 @@ export default function HomePage() {
             value={percentFormatter.format(metricOutput.cashOnCashReturn)}
             numericValue={metricOutput.cashOnCashReturn}
             numericValueKind="percent"
-            helper={isPro ? undefined : metricOutput.strategy==='brrrr'?"Annual post-refinance cash flow / cash left in deal":"Annual cash flow / initial cash invested"}
+            helper="Annual cash flow / total cash invested"
             winner={metricModeLabel}
             layout={layout}
             inlineValueScale="large"
@@ -1489,7 +1593,7 @@ export default function HomePage() {
             numericValue={metricOutput.dscr}
             numericValueKind="ratio"
             numericValueBaseline={1}
-            helper={isPro ? undefined : "NOI / annual debt service"}
+            helper="NOI / annual debt service"
             winner={metricModeLabel}
             layout={layout}
             inlineValueScale="large"
@@ -1502,7 +1606,7 @@ export default function HomePage() {
             value={percentFormatter.format(metricOutput.roi)}
             numericValue={metricOutput.roi}
             numericValueKind="percent"
-            helper={`${metricOutput.strategy==='flip'?model.flip.holdingMonths+'-month':model.assumptions.holdYears+'-year'} ${isPro ? 'total' : 'total profit / all cash contributed'}`}
+            helper="Total profit / total cash invested"
             winner={metricModeLabel}
             layout={layout}
             inlineValueScale="large"
@@ -1515,7 +1619,7 @@ export default function HomePage() {
             value={percentFormatter.format(metricOutput.irr)}
             numericValue={metricOutput.irr}
             numericValueKind="percent"
-            helper={isPro ? undefined : "Annualized return from dated cash contributions and distributions"}
+            helper="Discounted return from yearly cashflow timeline"
             winner={metricModeLabel}
             definitions={[
               {
@@ -1606,13 +1710,13 @@ export default function HomePage() {
     : 'transition duration-200 ease-out';
   const syncFeedbackClassName = syncFeedback
     ? syncFeedback.tone === 'error'
-      ? 'sync-feedback-error border-red-400/50 bg-red-500/15 text-red-100'
+      ? 'border-red-400/50 bg-red-500/15 text-red-100'
       : syncFeedback.tone === 'success'
-        ? 'sync-feedback-success border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
+        ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100'
         : 'border-accent/45 bg-accent/12 text-slate-100'
     : '';
   const quickScanPoints = quickScanDetails[activeStrategy];
-  const strategyQuickScan = !isPro && isQuickScanVisible ? { title: activeStrategyLabel, points: quickScanPoints } : undefined;
+  const strategyQuickScan = isQuickScanVisible ? { title: activeStrategyLabel, points: quickScanPoints } : undefined;
   const orderedHeadlineMetricIds = normalizeHeadlineMetricOrder(headlineMetricOrder);
   const showTargetIrrInput =
     model.purchase.financingType === 'cash' &&
@@ -1667,9 +1771,8 @@ export default function HomePage() {
   const shouldAnimatePriorityMetric =
     !prefersReducedMotion && priorityMetricMotion.key > 0 && priorityMetricMotion.context === priorityMetricMotionContext;
   const priorityMetricMotionClass = shouldAnimatePriorityMetric ? 'priority-kpi-value-motion' : '';
-  const invalidDebtTerms=getDebtTermIssues(model,activeStrategy);
-  const incompleteDecisionDescription = invalidDebtTerms.length
-    ? `Correct these financing inputs: ${invalidDebtTerms.join(', ')}. Terms are entered in years; 0.5 means six months.`
+  const incompleteDecisionDescription = debtIssues.length > 0
+    ? `Correct these financing inputs: ${debtIssues.join(', ')}. Terms are entered in years; 0.5 means six months.`
     : 'Add purchase price and expected income to evaluate this deal.';
 
   const profileImageUrl = useMemo(() => {
@@ -1809,8 +1912,6 @@ export default function HomePage() {
     if (dealId) setActiveDealId(dealId);
   };
 
-
-
   const setLongTermTurnaroundEnabled = (enabled: boolean) => {
     prepareDesktopDigestFlip();
     updateModel((current) => {
@@ -1900,7 +2001,7 @@ export default function HomePage() {
         projectionStrategies: nextProjectionStrategies
       }
     }));
-  }, [activeDealId, activeStrategy, compactSelectedStrategies, model.uiState, setModel]);
+  }, [activeDealId, activeStrategy, compactSelectedStrategies, model.uiState]);
 
   const selectCompactInputSection = (section: CompactInputSection) => {
     if (compactInputSection === section) return;
@@ -1999,19 +2100,6 @@ export default function HomePage() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [inputRecoveryTarget]);
-
-  useEffect(() => {
-    if (!quickStartResultFocusPending) return;
-    // A completed guided form unmounts its submit button. Hand focus to the
-    // mounted result once, never on ordinary recalculation or view changes.
-    const frame = window.requestAnimationFrame(() => {
-      const heading = quickStartResultHeadingRef.current;
-      heading?.focus({preventScroll:true});
-      heading?.closest('section')?.scrollIntoView?.({block:'start',behavior:'instant'});
-      setQuickStartResultFocusPending(false);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [quickStartResultFocusPending]);
 
   const completeDesktopInputs = () => {
     setDesktopWorkspaceMode('build');
@@ -2407,10 +2495,6 @@ export default function HomePage() {
     if (landingStrategy && !hasSharedDeal) {
       activeDealUiStatePresenceRef.current = { hasActiveStrategy: true, hasProjectionStrategies: true };
       setActiveStrategy(landingStrategy);
-      // These strategies are not offered by the three-goal quick start.
-      // Keep the requested workbench visible instead of asking for another goal.
-      if (landingStrategy === 'purchase' || landingStrategy === 'padSplit' || landingStrategy === 'brrrr') setQuickStartDismissed(true);
-      else setQuickStartEntryStrategy(landingStrategy);
       setCompactSelectedStrategies([landingStrategy]);
       setModel((current) => ({
         ...current,
@@ -2425,7 +2509,7 @@ export default function HomePage() {
     });
     const cleanedUrl = removeMarketingParamsFromUrl(window.location.href);
     if (cleanedUrl !== window.location.href) window.history.replaceState(window.history.state, '', cleanedUrl);
-  }, [currentUser?.id, isClientMounted, isPwaInstalled, setModel]);
+  }, [currentUser?.id, isClientMounted, isPwaInstalled]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -2489,9 +2573,10 @@ export default function HomePage() {
     if (typeof window === 'undefined') return;
 
     const hasSeenTutorial = window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === '1';
-    // First use starts with a property, not a nine-step interface tour.
-    // The existing tour remains available explicitly in Settings.
-    if (hasSeenTutorial) setQuickStartDismissed(true);
+    if (!hasSeenTutorial) {
+      setIsOnboardingOpen(true);
+      setOnboardingStepIndex(0);
+    }
   }, []);
 
   useEffect(() => {
@@ -2931,7 +3016,6 @@ export default function HomePage() {
     const payload = attachDealUiState(
       {
         ...samplePayload,
-        analysis: {kind:'sample',assumptionsReviewed:false},
         purchase: {
           ...samplePayload.purchase,
           dealName: sampleDealName
@@ -3036,13 +3120,11 @@ export default function HomePage() {
     setIsAuthMenuOpen(false);
     setIsSettingsOpen(false);
     setIsDesktopDealVaultOpen(false);
-    const previousPayload = attachDealUiState(model);
     const nextDeal = createNewDeal('', '', { openIdentityEditor: true, preserveBlankIdentity: true });
     if (!nextDeal) return;
     pendingNewDealDraftRef.current = {
       initialDealName: nextDeal.dealName,
       previousDealId: activeDealId,
-      previousPayload,
       scenarioId: nextDeal.scenarioId
     };
     setCompactMode('inputs');
@@ -3069,20 +3151,14 @@ export default function HomePage() {
       const nextDeals = removeDealFromVault(pendingDraft.scenarioId);
       setDeals(nextDeals);
 
-      const previousDeal = nextDeals.find((deal) => deal.scenarioId === pendingDraft.previousDealId);
-      const fallbackDeal = nextDeals[0];
+      const previousDeal = nextDeals.find((deal) => deal.scenarioId === pendingDraft.previousDealId) ?? nextDeals[0] ?? null;
       if (previousDeal) {
-        // Keep edits made before the normal autosave delay elapsed.
-        loadScenario(pendingDraft.previousPayload, previousDeal.scenarioId);
-      } else if (!pendingDraft.previousDealId) {
-        loadScenario(pendingDraft.previousPayload, '');
-      } else if (fallbackDeal) {
-        loadScenario(fallbackDeal.payload, fallbackDeal.scenarioId);
+        loadScenario(previousDeal.payload, previousDeal.scenarioId);
       } else {
         setActiveDealId('');
       }
 
-      setSaveStatus(previousDeal ? 'saving' : 'idle');
+      setSaveStatus('idle');
       void (async () => {
         const ok = await syncScenarioDelete(pendingDraft.scenarioId);
         if (ok) {
@@ -3191,7 +3267,6 @@ export default function HomePage() {
       if (!error && slug) {
         const shortUrl = `${window.location.origin}/s/${slug}`;
         void trackAnalyticsEvent('share_link_created', { source: 'short_link', anchor, signedIn: true });
-        trackProductEvent('meaningful_share',model,activeStrategy);
         try {
           await navigator.clipboard.writeText(shortUrl);
           triggerHapticFeedback('success');
@@ -3217,7 +3292,6 @@ export default function HomePage() {
 
     const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
     void trackAnalyticsEvent('share_link_created', { source: 'url_param', anchor, signedIn: false });
-    trackProductEvent('meaningful_share',model,activeStrategy);
 
     try {
       await navigator.clipboard.writeText(url);
@@ -3231,7 +3305,6 @@ export default function HomePage() {
   };
 
   const applyDealWorkoutScenario = (scenario: DealWorkoutScenario) => {
-    trackProductEvent('workout_adjustment_applied',model,activeStrategy);
     triggerHapticFeedback('success');
     updateModel((current) => ({
       ...current,
@@ -3239,8 +3312,7 @@ export default function HomePage() {
         ...current.purchase,
         purchasePrice: scenario.adjustments.purchasePrice ?? current.purchase.purchasePrice,
         downPaymentPercent: scenario.adjustments.downPaymentPercent ?? current.purchase.downPaymentPercent
-      },
-      analysis: {...current.analysis,assumptionsReviewed:false,lastWorkout:{purchasePrice:current.purchase.purchasePrice,downPaymentPercent:current.purchase.downPaymentPercent}}
+      }
     }));
   };
 
@@ -4320,7 +4392,7 @@ export default function HomePage() {
           type="button"
           onClick={() => {
             triggerHapticFeedback('light');
-            window.open(printToPdfUrl, '_blank', 'noopener,noreferrer');
+            window.print();
           }}
           className="tap-feedback section-action section-action-utility settings-action-button w-full rounded-lg px-2.5 py-2 text-left text-xs font-medium"
         >
@@ -4932,7 +5004,7 @@ export default function HomePage() {
   const compactResultsView = !compactReadiness.ready ? (
     <section className="section-shell decision-empty-state rounded-[1.1rem] p-5" aria-live="polite">
       <span className="decision-status decision-status-incomplete">Incomplete inputs</span>
-      <h2 className="decision-empty-title mt-4 text-xl font-semibold">{invalidDebtTerms.length?'Correct financing inputs':'Add the deal basics first'}</h2>
+      <h2 className="decision-empty-title mt-4 text-xl font-semibold">Add the deal basics first</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted">{incompleteDecisionDescription}</p>
       <p className="mt-3 text-xs leading-relaxed text-muted">
         Still needed: {compactReadiness.missing.join(', ')}. DealCooker will hold back zero-value verdicts and recommendations until the comparison is meaningful.
@@ -4947,7 +5019,6 @@ export default function HomePage() {
     </section>
   ) : (
     <>
-      <DecisionBrief headingRef={quickStartResultHeadingRef} compact={isPro} model={model} strategy={activeStrategy} output={result[activeStrategy]} onChange={next=>updateModel(next)} />
       <section className="section-shell section-shell-projection accent-edge accent-edge-projection isolate overflow-hidden rounded-2xl p-4 shadow-soft">
         <div className="space-y-4">
           <div className="results-hero-main priority-kpi-stable relative isolate">
@@ -5010,7 +5081,6 @@ export default function HomePage() {
                 key={`priority-kpi-mobile-${priorityMetricMotion.key}`}
                 className={`text-4xl font-semibold tracking-tight ${priorityMetricValue >= 0 ? 'priority-metric-positive' : 'text-white'} ${priorityMetricMotionClass}`}
                 data-testid="kpi-priority-metric"
-                data-value-tone={priorityMetricValue < 0 ? 'negative' : priorityMetricValue > 0 ? 'positive' : 'neutral'}
                 style={priorityMetricNegativeStyle}
               >
                 {formattedPriorityMetricValue}
@@ -5089,7 +5159,7 @@ export default function HomePage() {
           </div>
         </section>
       ) : (
-        <DealWorkoutCard compact={isPro}
+        <DealWorkoutCard
           model={model}
           strategy={activeStrategy}
           targetIrrPercent={model.assumptions.targetIrrPercent}
@@ -5103,7 +5173,7 @@ export default function HomePage() {
   const compactCompareView = !compactReadiness.ready ? (
     <section className="section-shell decision-empty-state rounded-[1.1rem] p-5" aria-live="polite">
       <span className="decision-status decision-status-incomplete">Incomplete inputs</span>
-      <h2 className="decision-empty-title mt-4 text-xl font-semibold">{invalidDebtTerms.length?'Correct financing inputs':'Add the deal basics first'}</h2>
+      <h2 className="decision-empty-title mt-4 text-xl font-semibold">Add the deal basics first</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted">{incompleteDecisionDescription}</p>
       <p className="mt-3 text-xs leading-relaxed text-muted">
         Still needed: {compactReadiness.missing.join(', ')}. DealCooker will hold back zero-value projections until the comparison is meaningful.
@@ -5118,8 +5188,8 @@ export default function HomePage() {
     </section>
   ) : (
     <>
-      <details aria-label="Projections strategy selection" className="mobile-stagger-item section-shell section-shell-projection rounded-2xl p-4 shadow-soft">
-        <summary className="flex cursor-pointer items-start justify-between gap-3">
+      <section aria-label="Projections strategy selection" className="mobile-stagger-item section-shell section-shell-projection rounded-2xl p-4 shadow-soft">
+        <div className="flex items-start justify-between gap-3">
           <div>
             <p className="section-eyebrow-projection text-xs uppercase tracking-[0.16em]">Projections</p>
             <h2 className="mt-1 text-lg font-semibold text-slate-100">Choose strategies</h2>
@@ -5127,7 +5197,7 @@ export default function HomePage() {
           <span className="rounded-full border border-white/15 bg-black/20 px-2.5 py-1 text-[11px] text-slate-200">
             {compactCompareSelection.length} selected
           </span>
-        </summary>
+        </div>
         <p className="mt-3 text-xs leading-relaxed text-muted">
           DealCooker starts with the active strategy so the projection stays focused. Add strategies only when you want a true comparison.
         </p>
@@ -5167,7 +5237,7 @@ export default function HomePage() {
             );
           })}
         </div>
-      </details>
+      </section>
 
       <StrategyComparison
         data={result}
@@ -5411,7 +5481,7 @@ export default function HomePage() {
         </div>
       </MobileSheet>
 
-      <MobileSheet open={compactSheetView === 'metrics'} title="More metrics" onClose={() => setCompactSheetView(null)}>
+      <MobileSheet open={!financingNotice && compactSheetView === 'metrics'} title="More metrics" onClose={() => setCompactSheetView(null)}>
         <div className="mobile-sheet-stack space-y-4">
           {!hasMoreMetricsContent ? (
             <section className="section-inner rounded-2xl border-dashed p-3">
@@ -5468,7 +5538,7 @@ export default function HomePage() {
         </div>
       </MobileSheet>
 
-      <MobileSheet open={compactSheetView === 'timeline'} title="Timeline" onClose={() => setCompactSheetView(null)}>
+      <MobileSheet open={!financingNotice && compactSheetView === 'timeline'} title="Timeline" onClose={() => setCompactSheetView(null)}>
         <div className="mobile-stagger-item">
           <TimelineCard output={result[activeStrategy]} assumptions={model.assumptions} collapsible={false} summaryVariant="compact" />
         </div>
@@ -5493,10 +5563,7 @@ export default function HomePage() {
               type="button"
               aria-pressed={isActive}
               onClick={() => {
-                if (!isActive) {
-                  triggerHapticFeedback('light');
-                  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-                }
+                if (!isActive) triggerHapticFeedback('light');
                 setCompactMode(mode);
               }}
               className={`mobile-nav-button tap-feedback min-h-11 rounded-xl px-3 py-2 text-sm font-medium transition ${
@@ -5512,7 +5579,7 @@ export default function HomePage() {
   );
 
   const compactModeNavPortal =
-    isClientMounted && isMobileViewport && !showQuickStart && typeof document !== 'undefined'
+    isClientMounted && isMobileViewport && typeof document !== 'undefined'
       ? createPortal(compactModeNav, document.body)
       : null;
 
@@ -5885,7 +5952,7 @@ export default function HomePage() {
             <h2 className="sheet-deal-title">{activeDealDisplayName}</h2>
           </div>
           <div className="sheet-summary-grid" aria-label="Deal summary">
-            {spreadsheetSummaryItems.map((item) => (
+            {spreadsheetSummaryItems.filter(item => !financingNotice || !['Total invested', 'Monthly CF'].includes(item.label)).map((item) => (
               <div key={`sheet-summary-${item.label}`} className="sheet-summary-cell">
                 <p className="sheet-cell-label">{item.label}</p>
                 <p className="sheet-cell-value">{item.value}</p>
@@ -5894,7 +5961,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className="sheet-metrics-band">
+        {financingNotice ?? <div className="sheet-metrics-band">
           <div className="sheet-primary-metric priority-kpi-stable">
             <div className="sheet-primary-copy">
               <div className="flex min-w-0 items-center gap-2">
@@ -5907,7 +5974,6 @@ export default function HomePage() {
               key={`priority-kpi-sheet-${priorityMetricMotion.key}`}
               className={`sheet-priority-value ${priorityMetricValue >= 0 ? 'priority-metric-positive' : 'text-white'} ${priorityMetricMotionClass}`}
               data-testid="kpi-priority-metric"
-              data-value-tone={priorityMetricValue < 0 ? 'negative' : priorityMetricValue > 0 ? 'positive' : 'neutral'}
               style={priorityMetricNegativeStyle}
             >
               {formattedPriorityMetricValue}
@@ -5951,7 +6017,7 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-        </div>
+        </div>}
 
         <div ref={desktopStrategyTabsRef} className="sheet-strategy-row">
           <div className="sheet-row-heading">
@@ -5970,7 +6036,7 @@ export default function HomePage() {
                 type="button"
                 onClick={() => {
                   triggerHapticFeedback('light');
-                  setIsStrategyWorkOpen(true);
+                  if (!financingNotice) setIsStrategyWorkOpen(true);
                 }}
                 className="btn-primary btn-spotlight btn-brand-profile tap-feedback flex h-full min-h-[2.35rem] items-center justify-center rounded-xl px-3 py-1.5 text-[0.8125rem] font-medium whitespace-nowrap"
               >
@@ -6023,7 +6089,7 @@ export default function HomePage() {
           </section>
         </div>
 
-        <div className="sheet-output-grid">
+        {!financingNotice && <div className="sheet-output-grid">
           <section className="sheet-panel sheet-output-panel">
             <div className="sheet-panel-heading">
               <p className="sheet-cell-label">Outputs</p>
@@ -6066,7 +6132,7 @@ export default function HomePage() {
                 ))}
               </div>
             ) : (
-              <DealWorkoutCard compact={isPro}
+              <DealWorkoutCard
                 model={model}
                 strategy={activeStrategy}
                 targetIrrPercent={model.assumptions.targetIrrPercent}
@@ -6074,7 +6140,7 @@ export default function HomePage() {
               />
             )}
           </section>
-        </div>
+        </div>}
       </section>
 
       {isMobileViewport ? compactSheets : null}
@@ -6109,14 +6175,14 @@ export default function HomePage() {
         </button>
 
         {compactMode === 'results' && compactReadiness.ready ? (
-          <div className="mainstream-mobile-result-actions grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => {
                 triggerHapticFeedback('light');
                 setCompactSheetView('metrics');
               }}
-              disabled={!hasMoreMetricsContent}
+              disabled={Boolean(financingNotice) || !hasMoreMetricsContent}
               className="tap-feedback section-action section-action-projection rounded-xl px-3 py-3 text-sm font-medium text-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
             >
               More metrics
@@ -6136,7 +6202,7 @@ export default function HomePage() {
               type="button"
               onClick={() => {
                 triggerHapticFeedback('light');
-                setIsStrategyWorkOpen(true);
+                if (!financingNotice) setIsStrategyWorkOpen(true);
               }}
               className="btn-primary btn-spotlight tap-feedback rounded-xl px-3 py-3 text-sm font-semibold"
             >
@@ -6197,23 +6263,16 @@ export default function HomePage() {
   );
 
   return (
-    <main data-experience={experienceMode} className={`calculator-workspace app-shell-fade relative isolate min-h-screen overflow-x-clip px-3 py-5 sm:px-4 md:px-5 lg:px-6 xl:px-8 2xl:px-10${isLightMode ? ' theme-light' : ''}`}>
-      <div className={`relative z-10 mx-auto max-w-[112rem] space-y-5${showQuickStart ? ' mainstream-guided-root' : ''}`}>
-        <ExperienceSwitch mode={experienceMode} onChange={selectExperienceMode} />
-        {quickStartAvailable ? <div className="quick-start-container" hidden={isPro}><DealQuickStart
-          // Initial attribution is consumed once, before interaction; later mode
-          // switches keep this instance and its in-memory drafts mounted.
-          key={quickStartEntryStrategy ?? 'generic'}
-          initialStrategy={quickStartEntryStrategy}
-          base={model}
-          onAdvanced={()=>{setQuickStartDismissed(true);}}
-          onSample={()=>{setQuickStartDismissed(true);loadSampleDeal();}}
-          onStart={(next,strategy)=>{
-            updateModel(next);setActiveStrategy(strategy);setCompactSelectedStrategies([strategy]);
-            setQuickStartDismissed(true);setCompactMode('results');setIsOnboardingOpen(false);
-            setQuickStartResultFocusPending(true);
-          }}
-        /></div> : null}
+    <main className={`app-shell-fade relative isolate min-h-screen overflow-x-clip px-3 py-5 sm:px-4 md:px-5 lg:px-6 xl:px-8 2xl:px-10${isLightMode ? ' theme-light' : ''}`}>
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 z-0 ${
+          isLightMode
+            ? 'bg-[linear-gradient(135deg,rgba(243,151,76,0.22)_0%,rgba(243,151,76,0.1)_16%,rgba(118,167,222,0.08)_42%,transparent_76%)]'
+            : 'bg-[linear-gradient(135deg,rgba(244,145,48,0.26)_0%,rgba(244,145,48,0.12)_18%,rgba(92,150,220,0.1)_44%,transparent_78%)]'
+        }`}
+      />
+      <div className="relative z-10 mx-auto max-w-[112rem] space-y-5">
         {isMobileViewport ? (
           <header className={`app-header-shell section-shell section-shell-utility relative z-[70] rounded-2xl p-4 shadow-soft backdrop-blur${isHeaderModalOpen ? ' pointer-events-none' : ''}`}>
             <div className="space-y-3">
@@ -6271,7 +6330,7 @@ export default function HomePage() {
                       <p className="dashboard-kicker header-deal-meta">Deal Vault</p>
                       <p className="header-deal-name truncate text-base font-semibold">{activeDealDisplayName}</p>
                       <p className="header-deal-meta truncate text-[11px]">
-                        {deals.length<=1 && model.purchase.purchasePrice<=0 && model.purchase.ownershipMode!=='owned' ? 'Draft — add property details' : `${deals.length} saved ${deals.length===1?'deal':'deals'}`}
+                        {deals.length} saved {deals.length === 1 ? 'deal' : 'deals'}
                       </p>
                     </div>
                     <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -6441,7 +6500,7 @@ export default function HomePage() {
                         <p className="dashboard-kicker header-deal-meta">Deal vault</p>
                         <p className="header-deal-name truncate text-sm font-semibold sm:text-base">{activeDealDisplayName}</p>
                         <p className="header-deal-meta truncate text-[11px]">
-                          {deals.length<=1 && model.purchase.purchasePrice<=0 && model.purchase.ownershipMode!=='owned' ? 'Draft — add property details' : `${deals.length} saved ${deals.length===1?'deal':'deals'}`}
+                          {deals.length} saved {deals.length === 1 ? 'deal' : 'deals'}
                         </p>
                       </div>
                       <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -6651,7 +6710,7 @@ export default function HomePage() {
                   type="button"
                   onClick={() => {
                     triggerHapticFeedback('light');
-                    setIsStrategyWorkOpen(true);
+                    if (!financingNotice) setIsStrategyWorkOpen(true);
                   }}
                   className="btn-primary btn-spotlight btn-brand-profile tap-feedback flex h-full min-h-[2.35rem] items-center justify-center rounded-xl px-3 py-1.5 text-[0.8125rem] font-medium whitespace-nowrap"
                 >
@@ -6662,17 +6721,17 @@ export default function HomePage() {
           </div>
         </section>
 
-        {compactReadiness.ready ? <DecisionBrief headingRef={quickStartResultHeadingRef} compact={isPro} model={model} strategy={activeStrategy} output={result[activeStrategy]} onChange={next=>updateModel(next)} /> : null}
         <section ref={desktopResultsSectionRef} className="desktop-outcome-ribbon section-shell section-shell-projection accent-edge accent-edge-projection isolate overflow-hidden rounded-2xl p-3 shadow-soft xl:p-4">
           {!compactReadiness.ready ? (
             <div className="decision-empty-state decision-empty-state-centered" aria-live="polite">
               <div>
-                <h2 className="decision-empty-title text-xl font-semibold">{invalidDebtTerms.length?'Correct financing inputs to unlock the verdict':'Add the deal basics to unlock the verdict'}</h2>
+                <h2 className="decision-empty-title text-xl font-semibold">{debtIssues.length ? 'Correct financing inputs' : 'Add the deal basics to unlock the verdict'}</h2>
                 <p className="mt-2 text-sm text-muted">{incompleteDecisionDescription}</p>
               </div>
             </div>
           ) : null}
-          <div className={compactReadiness.ready ? undefined : 'hidden'}>
+          {compactReadiness.ready ? (
+          <div>
             <div className="desktop-outcome-grid">
             <div className="results-hero-main desktop-outcome-primary priority-kpi-stable relative isolate">
               {!isFlipStrategy ? (
@@ -6767,7 +6826,6 @@ export default function HomePage() {
                     key={`priority-kpi-desktop-${priorityMetricMotion.key}`}
                     className={`priority-kpi-value text-4xl font-semibold tracking-tight sm:text-5xl ${priorityMetricValue >= 0 ? 'priority-metric-positive' : 'text-white'} ${priorityMetricMotionClass}`}
                     data-testid="kpi-priority-metric"
-                    data-value-tone={priorityMetricValue < 0 ? 'negative' : priorityMetricValue > 0 ? 'positive' : 'neutral'}
                     style={priorityMetricNegativeStyle}
                   >
                     {formattedPriorityMetricValue}
@@ -6815,7 +6873,7 @@ export default function HomePage() {
                   </div>
                 </section>
               ) : (
-                <DealWorkoutCard compact={isPro}
+                <DealWorkoutCard
                   model={model}
                   strategy={activeStrategy}
                   targetIrrPercent={model.assumptions.targetIrrPercent}
@@ -6825,6 +6883,7 @@ export default function HomePage() {
             </div>
             </div>
           </div>
+          ) : null}
         </section>
         <div
           className={[
@@ -7141,7 +7200,7 @@ export default function HomePage() {
               {!compactReadiness.ready ? (
                 <div className="section-shell decision-empty-state rounded-[1.1rem] p-5" aria-live="polite">
                   <span className="decision-status decision-status-incomplete">Incomplete inputs</span>
-                  <h2 className="decision-empty-title mt-4 text-xl font-semibold">{invalidDebtTerms.length?'Correct financing inputs':'Add the deal basics first'}</h2>
+                  <h2 className="decision-empty-title mt-4 text-xl font-semibold">Add the deal basics first</h2>
                   <p className="mt-2 text-sm leading-relaxed text-muted">{incompleteDecisionDescription}</p>
                   <p className="mt-3 text-xs leading-relaxed text-muted">
                     Still needed: {compactReadiness.missing.join(', ')}. DealCooker will hold back zero-value projections until the comparison is meaningful.
@@ -7215,7 +7274,7 @@ export default function HomePage() {
         onSkip={completeOnboarding}
       />
       <StrategyWorkLightbox
-        open={isStrategyWorkOpen}
+        open={!financingNotice && isStrategyWorkOpen}
         activeStrategy={activeStrategy}
         output={activeOutput}
         input={model}
@@ -7226,5 +7285,3 @@ export default function HomePage() {
     </main>
   );
 }
-
-

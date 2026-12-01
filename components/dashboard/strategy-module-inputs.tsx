@@ -198,7 +198,6 @@ export function StrategyModuleInputs({
             <PercentInput label="CapEx %" value={model.longTerm.capexPercent} onChange={(v) => update('longTerm', 'capexPercent', v)} />
             <PercentInput
               label="Tenant placement fee % (1st month rent)"
-              tooltip="Informational only: not deducted from cash flow or returns. Add applicable leasing costs to your expense plan; this field does not model turnover timing."
               value={model.longTerm.tenantPlacementFeePercent}
               onChange={(v) => update('longTerm', 'tenantPlacementFeePercent', v)}
             />

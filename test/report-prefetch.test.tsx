@@ -33,10 +33,9 @@ beforeEach(() => {
 });
 
 describe('intentional report navigation', () => {
-  it.each(['Guided', 'Pro Mode'])('opts both report-link surfaces out of speculative prefetch in %s', async mode => {
+  it('opts both classic report-link surfaces out of speculative prefetch', async () => {
     const user = userEvent.setup();
     render(<HomePage />);
-    if (mode === 'Pro Mode') await user.click(screen.getByRole('button', { name: mode }));
     await user.click(within(screen.getByLabelText('Desktop strategy selector')).getByRole('button', { name: 'Airbnb' }));
     await user.click(screen.getByRole('button', { name: 'Edit active deal details' }));
     const links = screen.getAllByRole('link', { name: 'Print to PDF' });

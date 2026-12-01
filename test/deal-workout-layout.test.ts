@@ -59,7 +59,7 @@ describe('deal workout layout', () => {
     expect(values).toEqual(['13.5rem']);
   });
 
-  it('keeps the embedded Quick scan inside the Build card', () => {
+  it('keeps the embedded Quick Scan in its normal layout', () => {
     const declarations = getSelectorDeclarations('.quick-scan-inline');
     const transforms = declarations.filter(({ prop }) => prop === 'transform').map(({ value }) => value);
     const directionalMargins = declarations

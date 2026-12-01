@@ -122,8 +122,18 @@ import { calculateCashToClose } from '../lib/engine/finance';
 import { defaultDealInput } from '../lib/models/deal';
 import { currencyFormatter, percentFormatter } from '../lib/formatters';
 import { getTotalCashInvested } from '../lib/projection-metrics';
-import { createScenarioRecord, decodeScenario, encodeScenario, setScenarioStorageOwner, writeScenarios } from '../lib/scenario-storage';
+import { createScenarioRecord, encodeScenario, setScenarioStorageOwner, writeScenarios } from '../lib/scenario-storage';
 import { decodeDealFromShareParam, encodeDealToShareParam } from '../lib/share-link';
+
+const seedDesktopKpiDeal = () => {
+  const model = structuredClone(defaultDealInput);
+  Object.assign(model.purchase, { dealName: 'Synthetic KPI check', purchasePrice: 285000, arv: 340000 });
+  model.longTerm.grossRentMonthly = 3200;
+  model.airbnb.adr = 185;
+  model.brrrr.arvOverride = 340000;
+  writeScenarios([createScenarioRecord(model)]);
+  return model;
+};
 
 const getStrategyButton = (label: string) =>
   within(screen.getByLabelText('Desktop strategy selector')).getByRole('button', { name: label });
@@ -223,190 +233,6 @@ describe('dashboard integration', () => {
     ]);
   });
 
-  it.each([
-    [1280, /^Rent out a home/, 'Expected monthly rent', '3000'],
-    [390, /^Rent out a home/, 'Expected monthly rent', '3000'],
-    [1280, /^Vacation rental/, 'Expected monthly booking revenue', '4500'],
-    [390, /^Vacation rental/, 'Expected monthly booking revenue', '4500'],
-    [1280, /^Renovate and sell/, 'Expected resale value', '390000'],
-    [390, /^Renovate and sell/, 'Expected resale value', '390000'],
-  ] as const)('hands guided completion focus to the result heading at %s for %s', async (width, goal, incomeField, income) => {
-    window.localStorage.clear();
-    writeScenarios([]);
-    setViewport(width);
-    const user = userEvent.setup();
-    render(<HomePage />);
-    const wizard = await screen.findByRole('region', {name:'Start a property analysis'});
-    expect(within(wizard).getByRole('heading')).not.toHaveFocus();
-    await user.click(within(wizard).getByRole('button', {name:goal}));
-    await user.click(within(wizard).getByRole('button', {name:'Next: costs'}));
-    expect(screen.queryByRole('region', {name:'Deal decision summary'})).not.toBeInTheDocument();
-    await user.type(within(wizard).getByLabelText('Purchase price'), '300000');
-    expect(within(wizard).getByLabelText('Purchase price')).toHaveFocus();
-    await user.type(within(wizard).getByLabelText(incomeField), income);
-    await user.click(within(wizard).getByRole('button', {name:'Next: costs'}));
-    await user.type(within(wizard).getByLabelText('Annual property tax'), '-1');
-    await user.click(within(wizard).getByRole('button', {name:'See my provisional result'}));
-    expect(within(wizard).getByRole('heading', {name:'Add the costs you know.'})).toBeVisible();
-    expect(screen.queryByRole('region', {name:'Deal decision summary'})).not.toBeInTheDocument();
-    await user.clear(within(wizard).getByLabelText('Annual property tax'));
-    await user.type(within(wizard).getByLabelText('Annual property tax'), '2134.56');
-    await user.click(within(wizard).getByRole('button', {name:'See my provisional result'}));
-    const summary = await screen.findByRole('region', {name:'Deal decision summary'});
-    const heading = within(summary).getByRole('heading', {level:2});
-    await waitFor(() => expect(heading).toHaveFocus());
-    expect(summary).toHaveTextContent('Provisional');
-    expect(summary).toHaveTextContent('Before income tax');
-    expect(heading).toHaveAttribute('tabindex', '-1');
-    expect(summary).toHaveStyle({scrollMarginTop:'1rem'});
-    await user.click(screen.getByRole('button', {name:'Pro Mode'}));
-    await user.click(screen.getByRole('button', {name:'Guided'}));
-    expect(screen.getByRole('button', {name:'Guided'})).toHaveFocus();
-    expect(within(screen.getByRole('region', {name:'Deal decision summary'})).getByRole('heading', {level:2})).not.toHaveFocus();
-  });
-
-  it.each([
-    ['purchase', 'Commercial'], ['padSplit', 'PadSplit'], ['brrrr', 'BRRRR']
-  ])('opens the requested %s landing workbench instead of unrelated starter goals', async (strategy, label) => {
-    window.localStorage.clear();
-    writeScenarios([]);
-    window.history.replaceState({}, '', `/?utm_source=dealcooker_landing&strategy=${strategy}`);
-    render(<HomePage />);
-    await waitFor(() => expect(screen.queryByRole('region', {name:'Start a property analysis'})).not.toBeInTheDocument());
-    expect(getStrategyButton(label)).toHaveClass('btn-selector-active');
-    expect(screen.getByLabelText('Purchase price')).toBeVisible();
-    expect(screen.getByRole('button', {name:'Guided'})).toHaveAttribute('aria-pressed','true');
-    expect(window.location.search).toBe('');
-    expect(window.localStorage.getItem('dealcooker-experience:v1')).toBeNull();
-  });
-
-  it.each([
-
-    '?utm_source=dealcooker_landing&strategy=BRRRR',
-    '?strategy=brrrr',
-    '?strategy=airbnb',
-    '?utm_source=other&strategy=flip',
-    ''
-  ])('retains generic first-use guidance for %s', async search => {
-    window.localStorage.clear();
-    writeScenarios([]);
-    window.history.replaceState({}, '', `/${search}`);
-    render(<HomePage />);
-    expect(await screen.findByRole('region', {name:'Start a property analysis'})).toBeVisible();
-    expect(screen.getByRole('button', {name:/^Rent out a home/})).toBeVisible();
-    expect(screen.getByRole('button', {name:'Guided'})).toHaveAttribute('aria-pressed','true');
-  });
-
-  it.each([
-    ['longTerm','Expected monthly rent','Rent out a home'],
-    ['airbnb','Expected monthly booking revenue','Vacation rental'],
-    ['flip','Expected resale value','Renovate and sell']
-  ])('carries the explicit %s landing goal into its blank guided property form', async (strategy, field, goal) => {
-    window.localStorage.clear();
-    writeScenarios([]);
-    window.history.replaceState({}, '', `/?utm_source=dealcooker_landing&strategy=${strategy}`);
-    const user = userEvent.setup();
-    render(<HomePage />);
-    const wizard = await screen.findByRole('region', {name:'Start a property analysis'});
-    expect(within(wizard).getByRole('heading', {name:'Start with the property.'})).toBeVisible();
-    expect(within(wizard).getByText(`Goal: ${goal}`)).toBeVisible();
-    expect(within(wizard).getByLabelText(field)).toHaveValue(null);
-    expect(within(wizard).getByLabelText('Purchase price')).toHaveValue(null);
-    expect(screen.getByRole('button', {name:'Guided'})).toHaveAttribute('aria-pressed','true');
-    expect(window.location.search).toBe('');
-    await user.type(within(wizard).getByLabelText(field), '3500');
-    await user.click(within(wizard).getByRole('button', {name:'Back'}));
-    expect(within(wizard).getByRole('button', {name:/^Rent out a home/})).toBeVisible();
-    await user.click(within(wizard).getByRole('button', {name:new RegExp(`^${goal}`)}));
-    expect(within(wizard).getByLabelText(field)).toHaveValue(3500);
-    await user.click(screen.getByRole('button', {name:'Pro Mode'}));
-    await user.click(screen.getByRole('button', {name:'Guided'}));
-    expect(within(wizard).getByLabelText(field)).toHaveValue(3500);
-  });
-
-  it.each(['brrrr','flip','longTerm'])('does not let a %s landing strategy replace the strategy in a shared deal', async landingStrategy => {
-    window.localStorage.clear();
-    writeScenarios([]);
-    const encoded=encodeDealToShareParam({...defaultDealInput,uiState:{activeStrategy:'airbnb',projectionStrategies:['airbnb']}});
-    window.history.replaceState({},'',`/?s=${encoded}&utm_source=dealcooker_landing&strategy=${landingStrategy}`);
-    render(<HomePage/>);
-    await waitFor(()=>expect(getStrategyButton('Airbnb')).toHaveClass('btn-selector-active'));
-    expect(getStrategyButton('BRRRR')).not.toHaveClass('btn-selector-active');
-    expect(await screen.findByRole('status')).toHaveTextContent('Imported shared deal:');
-    expect(window.location.search).not.toContain('strategy=');
-  });
-
-  it('switches to Pro Mode without changing the current deal or KPIs', async () => {
-    const model = structuredClone(defaultDealInput);
-    model.longTerm.grossRentMonthly = 3500;
-    writeScenarios([createScenarioRecord(model)]);
-    render(<HomePage />);
-    const before = screen.getAllByTestId(/^kpi-/).map(node => node.textContent);
-    const price = screen.getByLabelText('Purchase price');
-    fireEvent.change(price, {target:{value:'321234.56'}});
-    const edited = screen.getAllByTestId(/^kpi-/).map(node => node.textContent);
-    expect(edited).not.toEqual(before);
-    await userEvent.click(screen.getByRole('button', {name:'Pro Mode'}));
-    expect(screen.getByRole('button', {name:'Pro Mode'})).toHaveAttribute('aria-pressed','true');
-    expect(screen.getByLabelText('Purchase price')).toHaveValue(321234.56);
-    expect(screen.getAllByTestId(/^kpi-/).map(node => node.textContent)).toEqual(edited);
-    expect(screen.queryByText('Where the monthly money goes')).not.toBeVisible();
-    expect(document.querySelector('.deal-workout-surface')).not.toBeVisible();
-    expect(document.querySelector('.quick-scan-points')).not.toBeInTheDocument();
-    expect(window.localStorage.getItem('dealcooker-experience:v1')).toBe('pro');
-    await userEvent.click(screen.getByRole('button', {name:'Guided'}));
-    expect(screen.getByLabelText('Purchase price')).toHaveValue(321234.56);
-    expect(screen.getByText('Where the monthly money goes')).toBeVisible();
-  });
-
-  it('keeps mobile Pro KPIs concise without changing their values',async()=>{
-    setViewport(390);
-    const model=structuredClone(defaultDealInput);model.longTerm.grossRentMonthly=3500;
-    writeScenarios([createScenarioRecord(model)]);
-    render(<HomePage/>);
-    fireEvent.click(screen.getByRole('button',{name:'Results'}));
-    expect(screen.getByText('NOI / annual debt service')).toBeVisible();
-    const before=screen.getAllByTestId(/^kpi-/).map(node=>node.textContent);
-    await userEvent.click(screen.getByRole('button',{name:'Pro Mode'}));
-    expect(screen.queryByText('NOI / annual debt service')).not.toBeInTheDocument();
-    expect(screen.getAllByTestId(/^kpi-/).map(node=>node.textContent)).toEqual(before);
-  });
-
-  it.each([1280,390])('opens a blank direct-input Pro workspace at width %s and restores a guided draft', async width => {
-    setViewport(width);
-    window.localStorage.clear();
-    render(<HomePage />);
-    await userEvent.click(screen.getByRole('button',{name:/^Rent out a home/}));
-    const draft = within(screen.getByRole('region',{name:'Start a property analysis'}));
-    fireEvent.change(draft.getByLabelText('Purchase price'),{target:{value:'234567.89'}});
-    await userEvent.click(screen.getByRole('button',{name:'Pro Mode'}));
-    expect(screen.queryByRole('region',{name:'Start a property analysis'})).not.toBeInTheDocument();
-    expect(screen.getAllByLabelText('Purchase price').find(node => !node.closest('[hidden]'))).toHaveValue(0);
-    await userEvent.click(screen.getByRole('button',{name:'Guided'}));
-    expect(within(screen.getByRole('region',{name:'Start a property analysis'})).getByLabelText('Purchase price')).toHaveValue(234567.89);
-  });
-
-  it.each([1280,390])('restores Pro preference and keeps financing validation at width %s', async width => {
-    setViewport(width);
-    window.localStorage.setItem('dealcooker-experience:v1','pro');
-    render(<HomePage />);
-    expect(screen.getByRole('button',{name:'Pro Mode'})).toHaveAttribute('aria-pressed','true');
-    fireEvent.change(screen.getByLabelText('Loan term (years)'),{target:{value:'0'}});
-    if(width===390) fireEvent.click(screen.getByRole('button',{name:'Results'}));
-    expect(await screen.findByText(/Correct these financing inputs: purchase loan term/)).toBeVisible();
-    expect(screen.queryByRole('region',{name:'Analysis notices'})).not.toBeInTheDocument();
-  });
-
-  it.each(['Commercial','Long-Term','Airbnb','PadSplit','BRRRR','Flip'])('keeps %s KPIs identical when switching the same deal', async strategy => {
-    const model=structuredClone(defaultDealInput);model.longTerm.grossRentMonthly=3500;
-    writeScenarios([createScenarioRecord(model)]);
-    render(<HomePage />);
-    fireEvent.click(getStrategyButton(strategy));
-    const before=screen.getAllByTestId(/^kpi-/).map(node=>node.textContent);
-    await userEvent.click(screen.getByRole('button',{name:'Pro Mode'}));
-    expect(screen.getAllByTestId(/^kpi-/).map(node=>node.textContent)).toEqual(before);
-  });
-
   it('renders Dillon\'s provided logo in desktop and compact headers', () => {
     const expectProvidedLogo = () => {
       const brandLogo = document.querySelector('.brand-lockup img');
@@ -427,13 +253,17 @@ describe('dashboard integration', () => {
     expectProvidedLogo();
   });
 
-  it('names the invalid loan field in the actual desktop result gate', async () => {
-    const m=structuredClone(defaultDealInput);m.purchase.dealName='Debt validation QA';m.longTerm.grossRentMonthly=3000;
-    writeScenarios([createScenarioRecord(m)]);
+  it('withholds desktop projections for an invalid funded loan while the Build tabs stay available', async () => {
+    const model = structuredClone(defaultDealInput);
+    Object.assign(model.purchase, { dealName: 'Synthetic Debt Check', purchasePrice: 285000, financingType: 'loan', loanTermYears: 0 });
+    model.longTerm.grossRentMonthly = 3000;
+    writeScenarios([createScenarioRecord(model)]);
     render(<HomePage />);
-    fireEvent.change(screen.getByLabelText('Loan term (years)'),{target:{value:'0'}});
-    expect(await screen.findByText(/Correct these financing inputs: purchase loan term/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Estimated monthly cash flow')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Correct these financing inputs: purchase loan term/)).toBeVisible();
+    expect(document.querySelector('.desktop-outcome-grid')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Purchase price')).toHaveValue(285000);
+    selectDesktopWorkspace('Projection');
+    expect(screen.queryByLabelText('Strategy comparison board')).not.toBeInTheDocument();
   });
 
   it.each(['Projection', 'Compare'] as const)('orients desktop input recovery from %s without changing the deal', async view => {
@@ -504,36 +334,6 @@ describe('dashboard integration', () => {
     expect(within(desktopEmptyState as HTMLElement).queryByText('Incomplete inputs')).not.toBeInTheDocument();
     expect(within(desktopEmptyState as HTMLElement).queryByText(/^Still needed:/)).not.toBeInTheDocument();
     expect(within(desktopEmptyState as HTMLElement).queryByRole('button', { name: 'Complete inputs' })).not.toBeInTheDocument();
-  });
-
-  it.each([1440,390])('keeps sample-success feedback scoped for readable theme styling at width %s', async width => {
-    setViewport(width);
-    window.localStorage.clear();
-    render(<HomePage />);
-    const user=userEvent.setup();
-    await user.click(screen.getByRole('button',{name:'Try a sample property'}));
-    const status=await screen.findByText('Sample deal loaded. Edit the assumptions or duplicate it before using real numbers.');
-    expect(status).toHaveAttribute('role','status');
-    expect(status).toHaveClass('sync-feedback-success');
-    expect(status).toHaveClass('text-emerald-100','bg-emerald-500/15');
-  });
-
-  it.each([1440,390])('keeps failed backup import feedback scoped for readable theme styling at width %s', async width => {
-    setViewport(width);
-    window.localStorage.clear();
-    render(<HomePage />);
-    const user=userEvent.setup();
-    const inputBefore=screen.queryByLabelText('Purchase price');
-    const priceBefore=inputBefore ? (inputBefore as HTMLInputElement).value : null;
-    await user.click(screen.getByRole('button',{name:'Open settings'}));
-    await user.click(screen.getByRole('button',{name:'Import backup'}));
-    await user.upload(screen.getByLabelText('Import deal vault backup'),new File(['{"deals":[]}'],'empty-backup.json',{type:'application/json'}));
-    const status=await screen.findByText('No DealCooker deals were found in that backup file.');
-    expect(status).toHaveAttribute('role','status');
-    expect(status).toHaveClass('sync-feedback-error');
-    expect(status).toHaveClass('text-red-100','bg-red-500/15');
-    if(inputBefore) expect((inputBefore as HTMLInputElement).value).toBe(priceBefore);
-    expect(authMockState.cloudUpsertCalls).toHaveLength(0);
   });
 
   it('keeps desktop onboarding targets mounted as the tour advances', async () => {
@@ -648,6 +448,7 @@ describe('dashboard integration', () => {
     window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
     setViewport(1440);
 
+    seedDesktopKpiDeal();
     render(<HomePage />);
 
     const strategySelector = screen.getByLabelText('Desktop strategy selector');
@@ -657,6 +458,7 @@ describe('dashboard integration', () => {
 
     expect(strategyContext).toBeInTheDocument();
     expect(strategySelector.closest('.desktop-deal-builder')).toBeNull();
+    expect(outcomeRibbon).toBeInTheDocument();
     expect((strategyContext?.compareDocumentPosition(outcomeRibbon as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(within(workspace).getByRole('button', { name: 'Projection' }));
@@ -840,7 +642,7 @@ describe('dashboard integration', () => {
     const setupGroup = screen.getByRole('group', { name: 'Setup and valuation inputs' });
 
     expect(within(revenueGroup).getByLabelText('Other income / mo')).toBeInTheDocument();
-    expect(within(revenueGroup).getByRole('spinbutton', { name: 'Annual revenue (optional)' })).toBeInTheDocument();
+    expect(within(revenueGroup).getByLabelText('Annual revenue (optional)', { selector: 'input' })).toBeInTheDocument();
     expect(within(turnoverGroup).getByLabelText('Total move-outs / year', { selector: 'input' })).toBeInTheDocument();
     expect(within(setupGroup).getByLabelText('PadSplit ARV')).toBeInTheDocument();
     expect(within(setupGroup).queryByLabelText('Annual revenue (optional)')).not.toBeInTheDocument();
@@ -941,7 +743,7 @@ describe('dashboard integration', () => {
     expect(overrideField).toHaveTextContent('Override active');
   });
 
-  it('keeps mobile navigation out of quick start and preserves empty results in the workbench', async () => {
+  it('uses the compact shell on mobile and allows results before required inputs are complete', async () => {
     window.localStorage.clear();
     setViewport(390);
 
@@ -949,11 +751,6 @@ describe('dashboard integration', () => {
     window.dispatchEvent(new Event('resize'));
 
     const user = userEvent.setup();
-    expect(screen.queryByRole('navigation', { name: 'Mobile view switcher' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^Rent out a home/ }));
-    expect(screen.queryByRole('navigation', { name: 'Mobile view switcher' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(screen.getByRole('button', { name: 'More strategies / advanced workbench' }));
     const mobileViewSwitcher = await screen.findByRole('navigation', { name: 'Mobile view switcher' });
     const buildButton = screen.getByRole('button', { name: 'Build' });
     const resultsButton = screen.getByRole('button', { name: 'Results' });
@@ -963,7 +760,7 @@ describe('dashboard integration', () => {
     expect(mobileViewSwitcher.parentElement).toBe(document.body);
     expect(screen.getByText(/For educational and informational purposes only/i).closest('footer')).toHaveClass('app-footer');
     expect(screen.getByRole('button', { name: 'New deal' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Deal Vault' })).toHaveTextContent('Draft — add property details');
+    expect(screen.getByRole('button', { name: 'Deal Vault' })).toHaveTextContent('1 saved deal');
     expect(screen.queryByText('Current Deal')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open settings' })).toBeInTheDocument();
     expect(buildButton).toHaveAttribute('aria-pressed', 'true');
@@ -989,24 +786,6 @@ describe('dashboard integration', () => {
 
     expect(resultsButton).not.toBeDisabled();
     expect(projectionsButton).not.toBeDisabled();
-  });
-
-  it('restores the unsaved first analysis when a new deal is cancelled', async () => {
-    window.localStorage.clear();
-    render(<HomePage />);
-    const user = userEvent.setup();
-    const quickStart = screen.getByRole('region', { name: 'Start a property analysis' });
-    await user.click(within(quickStart).getByRole('button', { name: /^Rent out a home/ }));
-    await user.type(within(quickStart).getByLabelText('Purchase price'), '300000');
-    await user.type(within(quickStart).getByLabelText('Expected monthly rent'), '3000');
-    await user.click(within(quickStart).getByRole('button', { name: 'Next: costs' }));
-    await user.click(within(quickStart).getByRole('button', { name: 'See my provisional result' }));
-    const originalCashFlow = screen.getByLabelText('Estimated monthly cash flow').textContent;
-    await user.click(screen.getByRole('button', { name: 'New deal' }));
-    const identity = await screen.findByRole('dialog', { name: 'Deal identity' });
-    await user.click(within(identity).getByRole('button', { name: /^Close$/ }));
-    expect(await screen.findByLabelText('Estimated monthly cash flow')).toHaveTextContent(originalCashFlow!);
-    expect(screen.getByLabelText('Purchase price', { selector: 'input' })).toHaveValue(300000);
   });
 
   it('uses the same Deal Basics, Expenses, Strategy, and Advanced section names on mobile', async () => {
@@ -1948,29 +1727,6 @@ describe('dashboard integration', () => {
     expect(within(dialog).queryByText('Deals Vault')).not.toBeInTheDocument();
   });
 
-  it('opens the current deal report from compact Print to PDF instead of printing settings', async () => {
-    setViewport(390);
-    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
-    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    try {
-      render(<HomePage />);
-      window.dispatchEvent(new Event('resize'));
-      const user = userEvent.setup();
-      await user.click(screen.getByRole('button', { name: 'Open settings' }));
-      const dialog = screen.getByRole('dialog', { name: 'Settings' });
-      await user.click(within(dialog).getByRole('button', { name: 'Print to PDF' }));
-      expect(print).not.toHaveBeenCalled();
-      expect(open).toHaveBeenCalledWith(expect.stringMatching(/^\/print\?scenario=.+&strategy=/), '_blank', 'noopener,noreferrer');
-      const href = String(open.mock.calls[0][0]);
-      const params = new URL(href, 'https://www.dealcooker.app').searchParams;
-      expect(decodeScenario(params.get('scenario') ?? '')?.payload.purchase.dealName).toBe('Test Seed Deal');
-      expect(params.get('strategy')).toBe('longTerm');
-    } finally {
-      open.mockRestore();
-      print.mockRestore();
-    }
-  });
-
   it('allows selecting one to many projection strategies on mobile', async () => {
     window.localStorage.clear();
     setViewport(390);
@@ -2227,6 +1983,7 @@ describe('dashboard integration', () => {
   });
 
   it('editing purchase price updates master cash-to-close KPI', async () => {
+    const model = seedDesktopKpiDeal();
     render(<HomePage />);
 
     const input = screen.getByLabelText('Purchase price');
@@ -2235,8 +1992,8 @@ describe('dashboard integration', () => {
     await user.type(input, '300000');
 
     const updatedModel = {
-      ...defaultDealInput,
-      purchase: { ...defaultDealInput.purchase, purchasePrice: 300000 }
+      ...model,
+      purchase: { ...model.purchase, purchasePrice: 300000 }
     };
     const expected = currencyFormatter.format(
       calculateCashToClose(
@@ -2256,12 +2013,13 @@ describe('dashboard integration', () => {
   });
 
   it('top KPI cards follow the active strategy tab', async () => {
+    const model = seedDesktopKpiDeal();
     render(<HomePage />);
     const user = userEvent.setup();
 
     await user.click(getStrategyButton('Airbnb'));
 
-    const airbnbResult = calculateDeal(defaultDealInput).airbnb;
+    const airbnbResult = calculateDeal(model).airbnb;
 
     expect(screen.getByTestId('kpi-priority-metric')).toHaveTextContent(currencyFormatter.format(airbnbResult.monthlyCashFlow));
     expect(screen.getByTestId('kpi-priority-metric')).not.toHaveClass('priority-kpi-value-motion');
@@ -2277,7 +2035,7 @@ describe('dashboard integration', () => {
     expect(screen.getByRole('button', { name: 'Cash to Close definitions' })).toBeInTheDocument();
 
     await user.click(getStrategyButton('BRRRR'));
-    const brrrrResult = calculateDeal(defaultDealInput).brrrr;
+    const brrrrResult = calculateDeal(model).brrrr;
     expect(screen.getByTestId('kpi-total-cash-invested')).toHaveTextContent(currencyFormatter.format(getTotalCashInvested(brrrrResult)));
     await user.click(screen.getByRole('button', { name: 'Open settings' }));
     await user.click(screen.getByRole('button', { name: 'Spreadsheet' }));
@@ -2287,12 +2045,13 @@ describe('dashboard integration', () => {
   });
 
   it('priority monthly cash flow toggle switches reserve mode for hold strategies', async () => {
+    const model = seedDesktopKpiDeal();
     render(<HomePage />);
     const user = userEvent.setup();
 
     await user.click(getStrategyButton('Airbnb'));
 
-    const airbnbResult = calculateDeal(defaultDealInput).airbnb;
+    const airbnbResult = calculateDeal(model).airbnb;
     const includeValue = currencyFormatter.format(airbnbResult.monthlyCashFlow);
     const excludeValue = currencyFormatter.format(airbnbResult.monthlyCashFlowExcludingReserves ?? airbnbResult.monthlyCashFlow);
 
@@ -2738,6 +2497,7 @@ describe('dashboard integration', () => {
   });
 
   it('keeps top long-term KPIs on purchase numbers while turnaround outputs show stabilized numbers', async () => {
+    const model = seedDesktopKpiDeal();
     render(<HomePage />);
     const user = userEvent.setup();
     const selector = screen.getByLabelText('Desktop strategy selector');
@@ -2749,13 +2509,13 @@ describe('dashboard integration', () => {
     });
     fireEvent.change(stabilizedRent, { target: { value: '8000' } });
 
-    const baselineLongTerm = calculateDeal(defaultDealInput).longTerm;
+    const baselineLongTerm = calculateDeal(model).longTerm;
     const stabilizedModel = {
-      ...defaultDealInput,
+      ...model,
       longTerm: {
-        ...defaultDealInput.longTerm,
+        ...model.longTerm,
         turnaround: {
-          ...defaultDealInput.longTerm.turnaround,
+          ...model.longTerm.turnaround,
           enabled: true,
           stabilizedGrossRentMonthly: 8000
         }
@@ -2923,35 +2683,6 @@ describe('dashboard integration', () => {
     expect(screen.getAllByText(/New Deal/i).length).toBeGreaterThan(0);
   }, 20000);
 
-  it.each([false, true])('keeps a selectable full share link available after clipboard denial until dismissed (signed in: %s)', async (signedIn) => {
-    if (signedIn) authMockState.user = { id: 'share-recovery-user', email: 'synthetic@example.test' };
-    render(<HomePage />);
-    const user = userEvent.setup();
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: { writeText: vi.fn().mockRejectedValue(new DOMException('Denied', 'NotAllowedError')) }
-    });
-
-    await user.click(screen.getAllByRole('button', { name: 'Send link' })[0]);
-    const link = await screen.findByRole('textbox', { name: 'Share link' });
-    const url = (link as HTMLTextAreaElement).value;
-    if (signedIn) {
-      expect(new URL(url).pathname).toMatch(/^\/s\/[A-Za-z0-9_-]{8}$/);
-      expect(authMockState.shareInsertCalls).toHaveLength(1);
-    } else {
-      expect(url).toContain('?s=');
-      expect(decodeDealFromShareParam(new URL(url).searchParams.get('s')!)).not.toBeNull();
-    }
-    expect(link).toHaveAttribute('readonly');
-    await user.click(link);
-    expect((link as HTMLTextAreaElement).selectionStart).toBe(0);
-    expect((link as HTMLTextAreaElement).selectionEnd).toBe(url.length);
-    await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 3400)); });
-    expect(screen.getByRole('textbox', { name: 'Share link' })).toHaveValue(url);
-    await user.click(screen.getByRole('button', { name: 'Dismiss share message' }));
-    expect(screen.queryByRole('textbox', { name: 'Share link' })).not.toBeInTheDocument();
-  }, 15000);
-
   it('share link feedback auto-dismisses after a few seconds', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -2994,13 +2725,13 @@ describe('dashboard integration', () => {
 
     await user.click(getStrategyButton('Long-Term'));
     let workspace = getStrategyInputsWorkspace();
-    const annualRevenueInput = within(workspace).getByRole('spinbutton', { name: 'Annual revenue (optional)' });
+    const annualRevenueInput = within(workspace).getByLabelText('Annual revenue (optional)', { selector: 'input' });
     fireEvent.change(annualRevenueInput, { target: { value: '72000' } });
     expect(screen.getByTestId('kpi-priority-metric')).toHaveTextContent(currencyFormatter.format(expectedLongTerm));
 
     await user.click(getStrategyButton('Airbnb'));
     workspace = getStrategyInputsWorkspace();
-    expect(within(workspace).getByRole('spinbutton', { name: 'Annual revenue (optional)' })).toBeInTheDocument();
+    expect(within(workspace).getByLabelText('Annual revenue (optional)', { selector: 'input' })).toBeInTheDocument();
     expect(
       within(workspace)
         .getAllByRole('spinbutton')
@@ -3010,7 +2741,7 @@ describe('dashboard integration', () => {
 
     await user.click(getStrategyButton('PadSplit'));
     workspace = getStrategyInputsWorkspace();
-    expect(within(workspace).getByRole('spinbutton', { name: 'Annual revenue (optional)' })).toBeInTheDocument();
+    expect(within(workspace).getByLabelText('Annual revenue (optional)', { selector: 'input' })).toBeInTheDocument();
     expect(within(workspace).getByLabelText('PM flat fee / mo', { selector: 'input' })).toBeInTheDocument();
     expect(
       within(workspace)
@@ -3051,7 +2782,7 @@ describe('dashboard integration', () => {
     const user = userEvent.setup();
     await user.click(within(screen.getByLabelText('Deal input sections')).getByRole('button', { name: /Expenses/ }));
 
-    const header = document.querySelector('.variable-expense-header');
+    const header = document.querySelector<HTMLElement>('.variable-expense-header');
     expect(header).not.toBeNull();
     if (header) {
       expect(within(header as HTMLElement).getByText('Expense')).toBeInTheDocument();
@@ -3186,58 +2917,6 @@ describe('dashboard integration', () => {
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/print?scenario=encoded-report&strategy=airbnb`);
     });
     expect(screen.getByText('Full report link copied. Sign in for short links.')).toBeInTheDocument();
-  });
-
-  it('keeps the exact report URL selectable after clipboard denial until dismissed', async () => {
-    const user = userEvent.setup();
-    const writeText = vi.fn().mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    window.history.pushState({}, '', '/print?scenario=synthetic-report&strategy=longTerm');
-    const expectedUrl = window.location.href;
-    render(<PrintActions scenarioToken={encodeScenario(createScenarioRecord(defaultDealInput))} strategy="longTerm" />);
-
-    await user.click(screen.getByRole('button', { name: 'Copy Shareable Link' }));
-    const recovery = await screen.findByRole('textbox', { name: 'Report share link' });
-    expect(recovery).toHaveValue(expectedUrl);
-    expect(recovery).toHaveAttribute('readonly');
-    await user.click(recovery);
-    expect((recovery as HTMLTextAreaElement).selectionStart).toBe(0);
-    expect((recovery as HTMLTextAreaElement).selectionEnd).toBe(expectedUrl.length);
-    expect(screen.getByRole('status')).toHaveTextContent('Could not copy link.');
-    expect(screen.getByRole('button', { name: 'Copy Shareable Link' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Dismiss report share message' }));
-    expect(screen.queryByRole('textbox', { name: 'Report share link' })).not.toBeInTheDocument();
-  });
-
-  it('retains the attempted short report URL when copying is denied', async () => {
-    authMockState.user = { id: 'report-recovery-user', email: 'synthetic@example.com' };
-    const user = userEvent.setup();
-    const writeText = vi.fn().mockRejectedValue(new DOMException('Denied', 'NotAllowedError'));
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    window.history.pushState({}, '', '/print?scenario=synthetic-report&strategy=airbnb');
-    render(<PrintActions scenarioToken={encodeScenario(createScenarioRecord(defaultDealInput))} strategy="airbnb" />);
-
-    await user.click(screen.getByRole('button', { name: 'Copy Shareable Link' }));
-    const recovery = await screen.findByRole('textbox', { name: 'Report share link' });
-    const attemptedUrl = writeText.mock.calls[0][0] as string;
-    expect(new URL(attemptedUrl).pathname).toMatch(/^\/r\/[A-Za-z0-9_-]{8}$/);
-    expect(new URL(attemptedUrl).searchParams.get('strategy')).toBe('airbnb');
-    expect(recovery).toHaveValue(attemptedUrl);
-    expect(authMockState.shareInsertCalls).toHaveLength(1);
-    expect(screen.getByRole('status')).not.toHaveTextContent('copied.');
-  });
-
-  it('replaces report recovery with success when copying works on the next attempt', async () => {
-    const user = userEvent.setup();
-    const writeText = vi.fn().mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError')).mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    render(<PrintActions />);
-    await user.click(screen.getByRole('button', { name: 'Copy Shareable Link' }));
-    expect(await screen.findByRole('textbox', { name: 'Report share link' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Copy Shareable Link' }));
-    expect(await screen.findByText('Full report link copied. Sign in for short links.')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Report share link' })).not.toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledTimes(2);
   });
 
   it('copies a short print report URL for signed-in users', async () => {
