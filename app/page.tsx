@@ -36,6 +36,9 @@ import { StrategyWorkLightbox } from '@/components/dashboard/strategy-work-light
 import { TimelineCard } from '@/components/dashboard/timeline-card';
 import { PwaInstallBanner, PWA_OPEN_INSTALL_EVENT, PWA_QUALIFY_INSTALL_EVENT } from '@/components/dashboard/pwa-install-banner';
 import { inputClass } from '@/components/dashboard/form-fields';
+import { CashFlowRibbon } from '@/components/ui/cash-flow-ribbon';
+import { ResultInk } from '@/components/ui/result-ink';
+import { SettingsGlyph } from '@/components/ui/settings-glyph';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { isOwnerEmail } from '@/lib/admin-access';
 import { trackAnalyticsEvent } from '@/lib/analytics';
@@ -1825,6 +1828,7 @@ export default function HomePage() {
     return email ? `Signed in as ${email}` : 'Signed in';
   }, [currentUser]);
   const isAdminOwner = isOwnerEmail(currentUser?.email);
+  const settingsGlyph = <SettingsGlyph account={currentUser ? signedInAvatarLabel : undefined} photo={profileImageUrl} initials={profileFallbackLabel} />;
 
   const renderProfileAvatar = (options?: { sizeClassName?: string; textClassName?: string; label?: string }) => (
     <div
@@ -1891,40 +1895,6 @@ export default function HomePage() {
 
     return Array.from({ length: 12 }, (_, index) => priorityMetricOutput.monthlyCashFlow * (0.82 + index * 0.03));
   }, [includeReserves, isFlipStrategy, model.assumptions.holdYears, priorityMetricOutput, supportsReserveToggle]);
-
-  const monthlyCashFlowBarData = useMemo(() => {
-    if (!monthlyCashFlowChartSeries.length) return [];
-
-    const chartTop = 6;
-    const chartBottom = 34;
-    const chartHeight = chartBottom - chartTop;
-    const barCount = monthlyCashFlowChartSeries.length;
-
-    const maxPositive = Math.max(...monthlyCashFlowChartSeries.filter((value) => value > 0), 0);
-    const maxNegativeAbs = Math.max(...monthlyCashFlowChartSeries.filter((value) => value < 0).map((value) => Math.abs(value)), 0);
-
-    const targetBaseWidth = barCount >= 28 ? 1.4 : barCount > 18 ? 1.85 : barCount > 12 ? 2.35 : 2.8;
-    const naturalGap = Math.max((100 - barCount * targetBaseWidth) / (barCount + 1), 0.12);
-    const gap = Math.max(naturalGap * 0.42, 0.1);
-    const barWidth = Math.max((100 - gap * (barCount + 1)) / barCount, 0.95);
-
-    return monthlyCashFlowChartSeries.map((value, index) => {
-      const x = gap + index * (barWidth + gap);
-      const denominator = value < 0 ? Math.max(maxNegativeAbs, 1) : Math.max(maxPositive, 1);
-      const normalized = Math.min(Math.abs(value) / denominator, 1);
-      const emphasized = Math.pow(normalized, 0.72);
-      const height = Math.max(emphasized * chartHeight, 0.7);
-
-      return {
-        key: `bar-${index}`,
-        x,
-        y: chartBottom - height,
-        width: barWidth,
-        height,
-        isNegative: value < 0
-      };
-    });
-  }, [monthlyCashFlowChartSeries]);
 
   const loadScenario = (payload: DealInputModel, dealId?: string) => {
     const nextUiState = resolveDealUiState(payload);
@@ -5058,14 +5028,14 @@ export default function HomePage() {
     const shapeId = `${idPrefix}-shape`;
 
     return (
+      <>
+      <span className="review-aura" aria-hidden="true" />
       <svg viewBox="0 0 20 20" className="deal-review-icon h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
         <defs>
-          <linearGradient id={gradientId} x1="-4" y1="2" x2="24" y2="18" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#2f95ff" />
-            <stop offset="36%" stopColor="#77c7ff" />
-            <stop offset="62%" stopColor="#fb8b23" />
-            <stop offset="100%" stopColor="#ffd09c" />
-            <animateTransform attributeName="gradientTransform" type="translate" values="-10 0; 10 0; -10 0" dur="2.4s" repeatCount="indefinite" />
+          <linearGradient id={gradientId} x1="3" y1="4" x2="17" y2="15" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#ffc079" />
+            <stop offset="50%" stopColor="#a7ddff" />
+            <stop offset="100%" stopColor="#dbacff" />
           </linearGradient>
           <g id={shapeId}>
             <path d="M4.5 5.25h7.25a2.75 2.75 0 0 1 2.75 2.75v6.25H7.25A2.75 2.75 0 0 1 4.5 11.5V5.25Z" strokeLinecap="round" strokeLinejoin="round" />
@@ -5077,11 +5047,12 @@ export default function HomePage() {
         <use className="deal-review-icon-stroke-base" href={`#${shapeId}`} />
         <use className="deal-review-icon-stroke-gradient" href={`#${shapeId}`} stroke={`url(#${gradientId})`} />
         <g className="deal-review-icon-sparkles" fill="currentColor" stroke="none">
-          <circle className="deal-review-icon-spark deal-review-icon-spark-1" cx="16.6" cy="4.1" r="0.55" />
-          <circle className="deal-review-icon-spark deal-review-icon-spark-2" cx="5.6" cy="3.7" r="0.42" />
-          <circle className="deal-review-icon-spark deal-review-icon-spark-3" cx="17.2" cy="15.7" r="0.48" />
+          <path className="deal-review-icon-spark ember" d="m1 0 .7 2.1 2 .7-2 .7L1 5.6l-.7-2.1-2-.7 2-.7Z" />
+          <path className="deal-review-icon-spark ice" d="m20 2 .5 1.5 1.6.5-1.6.5L20 6l-.5-1.5L18 4l1.5-.5Z" />
+          <path className="deal-review-icon-spark violet" d="m18 16 .6 1.8 1.8.6-1.8.6L18 21l-.6-2-1.8-.6 1.8-.6Z" />
         </g>
       </svg>
+      </>
     );
   };
 
@@ -5131,38 +5102,7 @@ export default function HomePage() {
                     backgroundSize: '92px 92px, 128px 128px, 146px 146px'
                   }}
                 />
-                <svg
-                  viewBox="0 0 100 40"
-                  className="cashflow-ribbon-mask absolute inset-x-0 bottom-0 h-[42%] w-full"
-                  preserveAspectRatio="none"
-                >
-                  <defs>
-                    <linearGradient id="cashflowBarPosGradCompact" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#2ED6FF" stopOpacity="0.72" />
-                      <stop offset="58%" stopColor="#028FEA" stopOpacity="0.36" />
-                      <stop offset="100%" stopColor="#063C74" stopOpacity="0.1" />
-                    </linearGradient>
-                    <linearGradient id="cashflowBarNegGradCompact" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#FF9A1F" stopOpacity="0.76" />
-                      <stop offset="58%" stopColor="#F97316" stopOpacity="0.38" />
-                      <stop offset="100%" stopColor="#6B2404" stopOpacity="0.1" />
-                    </linearGradient>
-                  </defs>
-                  {monthlyCashFlowBarData.map((bar, index) => (
-                    <rect
-                      key={`${bar.key}-compact`}
-                      className="cashflow-ribbon-bar"
-                      x={bar.x}
-                      y={bar.y}
-                      width={bar.width}
-                      height={bar.height}
-                      rx={bar.width / 2}
-                      fill={bar.isNegative ? 'url(#cashflowBarNegGradCompact)' : 'url(#cashflowBarPosGradCompact)'}
-                      opacity={0.66}
-                      style={prefersReducedMotion ? undefined : { animationDelay: `${Math.min(index * 18, 260)}ms` }}
-                    />
-                  ))}
-                </svg>
+                <CashFlowRibbon series={monthlyCashFlowChartSeries} />
               </div>
             ) : null}
 
@@ -5655,7 +5595,7 @@ export default function HomePage() {
       {compactMode === 'inputs' && compactReadiness.ready && !financingNotice ? (
         <button type="button" className="mobile-build-readout" onClick={() => setCompactMode('results')} aria-label={`View results: ${compactReadoutTitle}, ${formattedPriorityMetricValue}`}>
           <span>{compactReadoutTitle}</span>
-          <strong className={priorityMetricValue >= 0 ? 'priority-metric-positive' : undefined} style={priorityMetricNegativeStyle}>{formattedPriorityMetricValue}</strong>
+          <strong className={priorityMetricValue >= 0 ? 'priority-metric-positive' : undefined} style={priorityMetricNegativeStyle}><ResultInk>{formattedPriorityMetricValue}</ResultInk></strong>
           <span aria-hidden="true">›</span>
         </button>
       ) : null}
@@ -6394,7 +6334,6 @@ export default function HomePage() {
                 </div>
                 <div className={`${headerChromeMutedClass} relative`}>
                   <div className="flex items-center gap-2">
-                    {currentUser ? renderProfileAvatar({ sizeClassName: 'h-9 w-9', textClassName: 'text-[11px]', label: signedInAvatarLabel }) : null}
                     <button
                       ref={compactMenuButtonRef}
                       type="button"
@@ -6404,10 +6343,11 @@ export default function HomePage() {
                       }}
                       className="tap-feedback section-action section-action-utility inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-100"
                       aria-label="Open settings"
+                      title="Settings"
+                      aria-haspopup="dialog"
+                      aria-expanded={compactSheetView === 'menu'}
                     >
-                      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-                        <path d="M5 7.5h14M5 12h14M5 16.5h14" strokeLinecap="round" />
-                      </svg>
+                      {settingsGlyph}
                     </button>
                   </div>
                   {renderShareFeedbackToast('mobile-menu-trigger')}
@@ -6701,7 +6641,6 @@ export default function HomePage() {
                   <div ref={desktopAuthActionRef} className="flex flex-nowrap items-center justify-end gap-2">
                     {currentUser ? (
                       <>
-                        {renderProfileAvatar({ label: signedInAvatarLabel })}
                         <button
                           type="button"
                           onClick={signOut}
@@ -6741,6 +6680,7 @@ export default function HomePage() {
                       <button
                         type="button"
                         aria-label="Open settings"
+                        title="Settings"
                         aria-expanded={isSettingsOpen}
                         aria-controls="settings-menu-desktop"
                         onClick={() => {
@@ -6749,9 +6689,7 @@ export default function HomePage() {
                         }}
                         className="btn-settings tap-feedback inline-flex h-8 w-8 items-center justify-center rounded-full"
                       >
-                        <svg viewBox="0 0 24 24" className="h-[20px] w-[20px]" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-                          <path d="M5 7.5h14M5 12h14M5 16.5h14" strokeLinecap="round" />
-                        </svg>
+                        {settingsGlyph}
                       </button>
                       {isSettingsOpen ? (
                         <div id="settings-menu-desktop" className="settings-menu-shell section-shell section-shell-utility absolute right-0 top-10 z-[136] w-[52rem] max-w-[calc(100vw-1rem)] rounded-xl p-3 shadow-soft backdrop-blur">
@@ -6845,38 +6783,7 @@ export default function HomePage() {
                       backgroundSize: '92px 92px, 128px 128px, 146px 146px'
                     }}
                   />
-                  <svg
-                    viewBox="0 0 100 40"
-                    className="cashflow-ribbon-mask absolute inset-x-0 bottom-0 h-[42%] w-full"
-                    preserveAspectRatio="none"
-                  >
-                    <defs>
-                      <linearGradient id="cashflowBarPosGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#2ED6FF" stopOpacity="0.72" />
-                        <stop offset="58%" stopColor="#028FEA" stopOpacity="0.36" />
-                        <stop offset="100%" stopColor="#063C74" stopOpacity="0.1" />
-                      </linearGradient>
-                      <linearGradient id="cashflowBarNegGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#FF9A1F" stopOpacity="0.76" />
-                        <stop offset="58%" stopColor="#F97316" stopOpacity="0.38" />
-                        <stop offset="100%" stopColor="#6B2404" stopOpacity="0.1" />
-                      </linearGradient>
-                    </defs>
-                    {monthlyCashFlowBarData.map((bar, index) => (
-                      <rect
-                        key={bar.key}
-                        className="cashflow-ribbon-bar"
-                        x={bar.x}
-                        y={bar.y}
-                        width={bar.width}
-                        height={bar.height}
-                        rx={bar.width / 2}
-                        fill={bar.isNegative ? 'url(#cashflowBarNegGrad)' : 'url(#cashflowBarPosGrad)'}
-                        opacity={0.66}
-                        style={prefersReducedMotion ? undefined : { animationDelay: `${Math.min(index * 18, 260)}ms` }}
-                      />
-                    ))}
-                  </svg>
+                  <CashFlowRibbon series={monthlyCashFlowChartSeries} />
                 </div>
               ) : null}
               <div className="relative z-10 flex flex-col gap-4">
@@ -6944,7 +6851,7 @@ export default function HomePage() {
               {isLongTermTurnaroundActive && desktopWorkspaceMode === 'build' ? (
                 <div className="turnaround-peek">
                   <span className="dashboard-kicker">After rehab</span>
-                  <p><strong>{turnaroundForecastLabel}</strong><span> / mo</span></p>
+                  <p><strong><ResultInk>{turnaroundForecastLabel}</ResultInk></strong><span> / mo</span></p>
                   <button type="button" className="after-rehab-shortcut" onClick={() => setDesktopWorkspaceMode('projection')}>View projection <span aria-hidden="true">›</span></button>
                 </div>
               ) : activeStrategy === 'purchase' && commercialSummary ? (

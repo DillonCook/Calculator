@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ResultInk } from './result-ink';
 import { createPortal } from 'react-dom';
 import { getNegativeValueStyle, type NegativeValueKind } from '@/lib/negative-value-color';
 import { useFloatingTooltipPosition } from '@/lib/use-floating-tooltip-position';
@@ -326,7 +327,7 @@ export function KpiCard({
         data-kpi-sign={numericValue === undefined || numericValue === numericValueBaseline ? undefined : numericValue > numericValueBaseline ? 'positive' : 'negative'}
         style={negativeValueStyle}
       >
-        {value}
+        <ResultInk>{value}</ResultInk>
       </p>
 
       {secondaryLabel && secondaryValue ? (
@@ -337,7 +338,7 @@ export function KpiCard({
               className="kpi-strip-secondary-value text-[10px] font-semibold"
               data-testid={`kpi-${slugify(secondaryLabel)}`}
             >
-              {secondaryValue}
+              <ResultInk>{secondaryValue}</ResultInk>
             </p>
           </div>
         ) : (
@@ -347,7 +348,7 @@ export function KpiCard({
               className={`font-semibold text-white ${isCompact ? 'text-xs' : 'text-sm sm:text-[1.05rem]'}`}
               data-testid={`kpi-${slugify(secondaryLabel)}`}
             >
-              {secondaryValue}
+              <ResultInk>{secondaryValue}</ResultInk>
             </p>
           </div>
         )

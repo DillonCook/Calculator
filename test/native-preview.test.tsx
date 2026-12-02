@@ -1,9 +1,25 @@
 import { render,screen,within,fireEvent } from '@testing-library/react';
 import {it,expect,vi} from 'vitest';
+import {KpiCard} from '@/components/ui/kpi-card';
 import {StrategyComparison} from '@/components/dashboard/strategy-comparison';
 import {defaultDealInput} from '@/lib/models/deal';
 import {calculateDeal} from '@/lib/engine/deal-engine';
 import {getDealReadiness} from '@/lib/deal-readiness';
+it('restarts only the changed KPI ink, keeping the definition trigger and secondary value stable', () => {
+  const props = { label: 'Cash to Close', value: '$54,200', secondaryLabel: 'Total invested', secondaryValue: '$60,000', definitions: [{ term: 'Cash', description: 'At closing' }] };
+  const view = render(<KpiCard {...props} />);
+  const ink = () => screen.getByTestId('kpi-cash-to-close').firstChild;
+  const initial = ink();
+  const secondary = screen.getByTestId('kpi-total-invested').firstChild;
+  const trigger = screen.getByRole('button', { name: 'Cash to Close definitions' });
+  view.rerender(<KpiCard {...props} helper="Updated explanation" />);
+  expect(ink()).toBe(initial);
+  view.rerender(<KpiCard {...props} value="$54,800" />);
+  expect(ink()).not.toBe(initial);
+  expect(ink()).toHaveTextContent('$54,800');
+  expect(screen.getByTestId('kpi-total-invested').firstChild).toBe(secondary);
+  expect(screen.getByRole('button', { name: 'Cash to Close definitions' })).toBe(trigger);
+});
 it('does not show a loss for an unentered nightly rate beside a ready rental; accepts a valid revenue override',()=>{
  const m=structuredClone(defaultDealInput);m.purchase.dealName='Fictional test';m.purchase.purchasePrice=285000;m.longTerm.grossRentMonthly=1850;m.airbnb.adr=0;m.airbnb.annualRevenueOverride=null;
  expect(getDealReadiness(m,'longTerm').ready).toBe(true);expect(getDealReadiness(m,'airbnb').missing).toEqual(['ADR']);

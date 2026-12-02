@@ -1012,7 +1012,31 @@ describe('dashboard integration', () => {
     expect(within(dialog).getByLabelText('Deal name')).toHaveValue('');
   });
 
-  it('shows the signed-in profile icon next to mobile settings without cloud-status copy', async () => {
+  it('keeps deal review magic decorative and idle until interaction', () => {
+    render(<HomePage />);
+    const icon = screen.getByRole('button', { name: 'Request deal review' }).querySelector('svg');
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon?.querySelector('animateTransform')).toBeNull();
+    expect(icon?.querySelectorAll('path.deal-review-icon-spark')).toHaveLength(3);
+  });
+
+  it.each([390, 1440])('uses the signed-in photo as the settings trigger at %ipx', async width => {
+    setViewport(width);
+    authMockState.user = { id: 'user-1', email: 'agent@example.com', user_metadata: { avatar_url: '/example.png' } };
+    render(<HomePage />);
+    const trigger = screen.getByRole('button', { name: 'Open settings' });
+    await waitFor(() => expect(trigger.querySelector('img')).toHaveAttribute('src', '/example.png'));
+    expect(trigger.querySelector('svg')).toBeNull();
+    expect(trigger.closest('header')?.querySelectorAll('img[src="/example.png"]')).toHaveLength(1);
+    fireEvent.error(trigger.querySelector('img')!);
+    expect(trigger).toHaveTextContent('AG');
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Load sample deal' })).toBeVisible();
+    if (width === 1440) expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  });
+
+  it('preserves signed-in account details inside mobile settings without cloud-status copy', async () => {
     setViewport(390);
     authMockState.user = {
       id: 'user-1',
@@ -2160,6 +2184,29 @@ describe('dashboard integration', () => {
 
     expect(screen.getByTestId('kpi-cash-to-close')).toHaveTextContent(expected);
     await waitFor(() => expect(screen.getByTestId('kpi-priority-metric')).toHaveClass('priority-kpi-value-motion'));
+  });
+
+  it('replays the cash-flow wave on successive reserve changes without disturbing unchanged KPIs', () => {
+    seedDesktopKpiDeal();
+    const { container } = render(<HomePage />);
+    const bars = () => Array.from(container.querySelectorAll<SVGRectElement>('.cashflow-ribbon-bar'));
+    const initial = bars();
+    expect(initial.length).toBeGreaterThan(1);
+    const invested = screen.getByTestId('kpi-cash-to-close');
+    const originalInk = invested.firstChild;
+    const initialValue = screen.getByTestId('kpi-priority-metric').textContent;
+    fireEvent.click(screen.getByRole('button', { name: 'Exclude reserves' }));
+    const excluded = bars();
+    expect(screen.getByTestId('kpi-priority-metric').textContent).not.toBe(initialValue);
+    expect(excluded[0] === initial[0], 'a changed series must replay its entrance').toBe(false);
+    const delays = excluded.map(bar => parseFloat(bar.style.animationDelay));
+    expect(delays[0]).toBe(0);
+    expect(delays.every((ms, i) => !i || ms > delays[i - 1])).toBe(true);
+    expect(delays.at(-1)).toBeLessThanOrEqual(125);
+    fireEvent.click(screen.getByRole('button', { name: 'Include reserves' }));
+    expect(bars()[0]).not.toBe(excluded[0]);
+    expect(screen.getByTestId('kpi-priority-metric')).toHaveTextContent(initialValue!);
+    expect(invested.firstChild).toBe(originalInk);
   });
 
   it('top KPI cards follow the active strategy tab', async () => {
