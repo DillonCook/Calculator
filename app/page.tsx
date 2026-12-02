@@ -7332,9 +7332,9 @@ export default function HomePage() {
       {feedbackComposerDialog}
       {dealReviewDialog}
       {isClientMounted && !isOnboardingOpen && !isHeaderModalOpen && !isSettingsOpen && !isAuthMenuOpen
-        && !isFeedbackPromptOpen && !isFeedbackComposerOpen ? (
-          <DealReviewNotice onOpenReview={() => openDealReviewRequest('announcement')} />
-        ) : null}
+        && !isFeedbackPromptOpen && !isFeedbackComposerOpen
+        ? createPortal(<DealReviewNotice onOpenReview={() => openDealReviewRequest('announcement')} />, document.body)
+        : null}
 
       <OnboardingTour
         open={isOnboardingOpen}
