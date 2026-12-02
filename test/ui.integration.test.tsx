@@ -1449,6 +1449,20 @@ describe('dashboard integration', () => {
     fetchSpy.mockRestore();
   });
 
+  it('opens the free deal review from the phone Settings actions', async () => {
+    setViewport(390);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: true }));
+    render(<HomePage />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open settings' }));
+    const settings = within(screen.getByRole('dialog', { name: 'Settings' }));
+    await user.click(settings.getByRole('button', { name: 'Request deal review' }));
+    const review = within(screen.getByRole('dialog', { name: 'Request a second opinion' }));
+    expect(await review.findByText('Free deal review')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    fetchSpy.mockRestore();
+  });
+
   it('keeps review submissions closed when the server reports they are unavailable', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: false }));
     render(<HomePage />);

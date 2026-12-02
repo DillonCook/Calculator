@@ -99,7 +99,7 @@ type FeedbackSource = 'settings' | 'reminder';
 type FeedbackSubmitState = 'idle' | 'sending' | 'sent' | 'error';
 type FeedbackViewport = 'desktop' | 'mobile';
 type DealReviewSubmitState = 'idle' | 'sending' | 'sent' | 'error';
-type DealReviewSource = 'desktop_header' | 'mobile_header';
+type DealReviewSource = 'desktop_header' | 'mobile_menu';
 type HeadlineMetricId =
   | 'cashToClose'
   | 'capRate'
@@ -4439,11 +4439,11 @@ export default function HomePage() {
       </Link>
     ) : null;
 
-  const renderSettingsActionsSection = ({ includeListingAction = false }: { includeListingAction?: boolean } = {}) => (
+  const renderSettingsActionsSection = ({ compact = false }: { compact?: boolean } = {}) => (
     <div className="settings-section settings-section-actions space-y-1.5">
       <p className="settings-section-kicker text-[11px] uppercase tracking-wide">Actions</p>
       <div className="settings-action-stack grid gap-0.5">
-        {includeListingAction && model.purchase.listingUrl ? (
+        {compact && model.purchase.listingUrl ? (
           <button
             type="button"
             onClick={() => {
@@ -4479,6 +4479,15 @@ export default function HomePage() {
         >
           Print to PDF
         </button>
+        {compact ? (
+          <button
+            type="button"
+            onClick={() => openDealReviewRequest('mobile_menu')}
+            className="tap-feedback settings-menu-item w-full px-2.5 py-2 text-left text-xs font-medium"
+          >
+            Request deal review
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => openFeedbackComposer('settings')}
@@ -5491,7 +5500,7 @@ export default function HomePage() {
       <MobileSheet open={compactSheetView === 'menu'} title="Settings" onClose={() => setCompactSheetView(null)}>
         <div className="mobile-sheet-stack settings-mobile-stack space-y-4">
           <section className="settings-deal-tools-section">
-            {renderSettingsActionsSection({ includeListingAction: true })}
+            {renderSettingsActionsSection({ compact: true })}
           </section>
 
           <section className="settings-preferences-section">
@@ -6520,16 +6529,6 @@ export default function HomePage() {
                       <span className="sr-only">View listing</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => openDealReviewRequest('mobile_header')}
-                    className="header-utility-button hoverbox-trigger tap-feedback mobile-header-action-button btn-deal-review"
-                    aria-label="Request deal review"
-                    data-hoverbox="Request deal review"
-                  >
-                    {renderDealReviewIcon('mobile-deal-review-icon')}
-                    <span className="sr-only">Request deal review</span>
-                  </button>
                 </div>
               </div>
 
