@@ -1454,12 +1454,17 @@ describe('dashboard integration', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: true }));
     render(<HomePage />);
     const user = userEvent.setup();
+    const mobileNav = () => screen.queryByRole('navigation', { name: 'Mobile view switcher' });
+    expect(mobileNav()).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open settings' }));
     const settings = within(screen.getByRole('dialog', { name: 'Settings' }));
     await user.click(settings.getByRole('button', { name: 'Request deal review' }));
     const review = within(screen.getByRole('dialog', { name: 'Request a second opinion' }));
     expect(await review.findByText('Free deal review')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(mobileNav()).not.toBeInTheDocument();
+    await user.click(review.getByRole('button', { name: 'Cancel' }));
+    expect(mobileNav()).toBeInTheDocument();
     fetchSpy.mockRestore();
   });
 

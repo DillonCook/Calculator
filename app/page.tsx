@@ -7347,7 +7347,7 @@ export default function HomePage() {
         presentation={isMobileViewport ? 'sheet' : 'modal'}
         onClose={() => setIsStrategyWorkOpen(false)}
       />
-      {workspaceViewMode === 'studio' ? compactModeNavPortal : null}
+      {workspaceViewMode === 'studio' && !isDealReviewOpen ? compactModeNavPortal : null}
     </main>
   );
 }
