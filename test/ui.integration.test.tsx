@@ -1382,46 +1382,81 @@ describe('dashboard integration', () => {
     fetchSpy.mockRestore();
   });
 
-  it('previews the paid deal review flow while submissions are disabled', async () => {
+  it('sends a free deal review with consent, representation, and Other notes', async () => {
     authMockState.user = {
       id: 'review-user-1',
       email: 'reviewer@example.com',
-      user_metadata: {
-        full_name: 'Review Requester',
-        phone: '555-2222'
-      }
+      user_metadata: { full_name: 'Review Requester', phone: '555-2222' }
     };
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ ok: true }), {
-        status: 202,
-        headers: { 'Content-Type': 'application/json' }
-      })
-    );
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (url === '/api/deal-review' && init?.method !== 'POST') return Response.json({ enabled: true });
+      return Response.json({ ok: true }, { status: 202 });
+    });
+    const posts = () => fetchSpy.mock.calls.filter(([url, init]) => url === '/api/deal-review' && init?.method === 'POST');
 
     render(<HomePage />);
     await flushAuthEffects();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Request deal review' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Request a second opinion' }));
+    expect(await dialog.findByText('Free deal review')).toBeInTheDocument();
+    expect(dialog.queryByText(/coming soon|paid feature/i)).not.toBeInTheDocument();
+    expect(dialog.getByRole('checkbox')).not.toBeChecked();
+    expect(dialog.getByText(/licensed real estate broker may review/i)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Email')).toHaveValue('reviewer@example.com');
+    expect(dialog.getByLabelText('Name')).toHaveValue('Review Requester');
+    expect(dialog.getByLabelText('Phone')).toHaveValue('555-2222');
+    expect(dialog.getAllByRole('option').map(option => option.textContent)).toEqual([
+      'Offer price', 'Income & expenses', 'Strategy fit', 'Other'
+    ]);
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'What should be reviewed?' }), 'Other');
+    expect(dialog.getByPlaceholderText('Tell us what you’d like reviewed.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText('Notes'), 'Please review the proposed closing timeline.');
 
-    const dialog = screen.getByRole('dialog', { name: 'Request a second opinion' });
-    expect(within(dialog).getByText('Coming soon: paid broker review')).toBeInTheDocument();
-    expect(within(dialog).getByText(/licensed real estate broker may review/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/paid feature for deal-level feedback/i)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Email')).toHaveValue('reviewer@example.com');
-    expect(within(dialog).getByLabelText('Name')).toHaveValue('Review Requester');
-    expect(within(dialog).getByLabelText('Phone')).toHaveValue('555-2222');
-    expect(within(dialog).getByPlaceholderText('What decision are you trying to make?')).toBeInTheDocument();
-
-    await user.type(within(dialog).getByLabelText('Market / location'), 'Tampa, FL');
-    await user.selectOptions(within(dialog).getByLabelText('What should be reviewed?'), 'Offer price');
-    await user.type(within(dialog).getByLabelText('Notes'), 'Should I write this offer as-is or ask for a concession?');
-    await user.click(within(dialog).getByRole('checkbox'));
-
-    const submitButton = within(dialog).getByRole('button', { name: 'Send for review' });
-    expect(submitButton).toBeDisabled();
+    const representation = within(dialog.getByRole('group', { name: 'Are you currently represented by a real estate agent on this deal?' }));
+    const yes = representation.getByRole('radio', { name: 'Yes' });
+    const no = representation.getByRole('radio', { name: 'No' });
+    expect(yes).not.toBeChecked();
+    expect(no).not.toBeChecked();
+    const submitButton = dialog.getByRole('button', { name: 'Send for review' });
+    await user.click(dialog.getByRole('checkbox'));
     await user.click(submitButton);
-    expect(fetchSpy).not.toHaveBeenCalledWith('/api/deal-review', expect.anything());
+    expect(posts()).toHaveLength(0);
+    await user.click(yes);
+    await user.click(no);
+    expect(yes).not.toBeChecked();
+    expect(no).toBeChecked();
+    await user.click(dialog.getByRole('checkbox'));
+    await user.click(submitButton);
+    expect(posts()).toHaveLength(0);
+    await user.click(dialog.getByRole('checkbox'));
+    await user.click(submitButton);
+    expect(await dialog.findByText('Deal review request sent.')).toBeInTheDocument();
+    expect(posts()).toHaveLength(1);
+    expect(JSON.parse(String(posts()[0][1]?.body))).toMatchObject({
+      contact: { email: 'reviewer@example.com' },
+      request: {
+        reviewFocus: 'Other',
+        notes: 'Please review the proposed closing timeline.',
+        representedByAgent: false,
+        consentAccepted: true
+      },
+      deal: { snapshot: expect.any(Object) }
+    });
+    expect(dialog.getByRole('button', { name: 'Sent' })).toBeDisabled();
+    expect(no).toBeDisabled();
+    fetchSpy.mockRestore();
+  });
+
+  it('keeps review submissions closed when the server reports they are unavailable', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: false }));
+    render(<HomePage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Request deal review' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Request a second opinion' }));
+    expect(await dialog.findByText('Deal review is temporarily unavailable.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Send for review' })).toBeDisabled();
+    expect(fetchSpy.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     fetchSpy.mockRestore();
   });
 

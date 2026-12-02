@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { getDealReadiness } from '@/lib/deal-readiness';
+import { dealReviewFocusOptions } from '@/lib/deal-review';
 import { readWorkoutSnapshot } from '@/lib/workout-snapshot';
 import { recordValidProperty, trackProductEvent } from '@/lib/product-analytics';
 import { getDebtTermIssues } from '@/lib/debt-terms';
@@ -159,7 +160,6 @@ const SHARE_IMPORT_NOTICE_STORAGE_KEY = 'dealcooker-share-imported:v1';
 const FEEDBACK_PROMPT_DELAY_MS = 3000;
 const FEEDBACK_MESSAGE_MAX_LENGTH = 1600;
 const DEAL_REVIEW_NOTES_MAX_LENGTH = 1800;
-const DEAL_REVIEW_SUBMISSIONS_ENABLED = false;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SAMPLE_DEAL_NAME = 'Tampa Duplex - Sample Deal';
 const anonymousDealLimitMessage = `Sign in to save more than ${ANONYMOUS_DEAL_LIMIT} deals. You can still open, edit, export, or delete existing saved deals.`;
@@ -210,16 +210,6 @@ const quickScanDetails: Record<StrategyKey, string[]> = {
   ]
 };
 
-const dealReviewFocusOptions = [
-  'Purchase decision',
-  'Offer price',
-  'Rent assumptions',
-  'Rehab budget',
-  'Financing structure',
-  'Strategy fit',
-  'Exit value',
-  'General review'
-];
 
 const getViewportStorageKey = (baseKey: string, viewport: FeedbackViewport) => `${baseKey}:${viewport}`;
 
@@ -1009,16 +999,35 @@ export default function HomePage() {
   const [feedbackSubmitState, setFeedbackSubmitState] = useState<FeedbackSubmitState>('idle');
   const [feedbackSubmitMessage, setFeedbackSubmitMessage] = useState<string | null>(null);
   const [isDealReviewOpen, setIsDealReviewOpen] = useState(false);
+  const [dealReviewAvailable, setDealReviewAvailable] = useState<boolean | null>(null);
   const [dealReviewName, setDealReviewName] = useState('');
   const [dealReviewEmail, setDealReviewEmail] = useState('');
   const [dealReviewPhone, setDealReviewPhone] = useState('');
   const [dealReviewMarket, setDealReviewMarket] = useState('');
-  const [dealReviewFocus, setDealReviewFocus] = useState(dealReviewFocusOptions[0]);
+  const [dealReviewFocus, setDealReviewFocus] = useState<string>(dealReviewFocusOptions[0]);
   const [dealReviewNotes, setDealReviewNotes] = useState('');
+  const [dealReviewRepresented, setDealReviewRepresented] = useState<boolean | null>(null);
   const [dealReviewConsent, setDealReviewConsent] = useState(false);
   const [dealReviewSource, setDealReviewSource] = useState<DealReviewSource>('desktop_header');
   const [dealReviewSubmitState, setDealReviewSubmitState] = useState<DealReviewSubmitState>('idle');
   const [dealReviewSubmitMessage, setDealReviewSubmitMessage] = useState<string | null>(null);
+  const dealReviewLocked = dealReviewSubmitState === 'sending' || dealReviewSubmitState === 'sent';
+
+  useEffect(() => {
+    if (!isDealReviewOpen) return;
+    const controller = new AbortController();
+    const checkAvailability = async () => {
+      try {
+        const response = await fetch('/api/deal-review', { signal: controller.signal, cache: 'no-store' });
+        const enabled = response.ok && (await response.json())?.enabled === true;
+        if (!controller.signal.aborted) setDealReviewAvailable(enabled);
+      } catch {
+        if (!controller.signal.aborted) setDealReviewAvailable(false);
+      }
+    };
+    void checkAvailability();
+    return () => controller.abort();
+  }, [isDealReviewOpen]);
   const [isDealIdentityOpen, setIsDealIdentityOpen] = useState(false);
   const [isDesktopDealVaultOpen, setIsDesktopDealVaultOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -3968,12 +3977,14 @@ export default function HomePage() {
 
   const openDealReviewRequest = (source: DealReviewSource = 'desktop_header') => {
     const contact = getFeedbackContactFromUser(currentUser);
+    setDealReviewAvailable(null);
     setDealReviewName(contact.name);
     setDealReviewEmail(contact.email);
     setDealReviewPhone(contact.phone);
     setDealReviewMarket('');
     setDealReviewFocus(dealReviewFocusOptions[0]);
     setDealReviewNotes('');
+    setDealReviewRepresented(null);
     setDealReviewConsent(false);
     setDealReviewSource(source);
     setDealReviewSubmitState('idle');
@@ -3992,13 +4003,7 @@ export default function HomePage() {
 
   const submitDealReviewRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!DEAL_REVIEW_SUBMISSIONS_ENABLED) {
-      setDealReviewSubmitState('idle');
-      setDealReviewSubmitMessage('Paid deal analysis is coming soon. Submissions are temporarily disabled.');
-      return;
-    }
-
-    if (dealReviewSubmitState === 'sending') return;
+    if (!dealReviewAvailable || dealReviewLocked) return;
 
     const email = dealReviewEmail.trim();
     const name = dealReviewName.trim();
@@ -4015,6 +4020,12 @@ export default function HomePage() {
     if (!dealReviewConsent) {
       setDealReviewSubmitState('error');
       setDealReviewSubmitMessage('Confirm that this deal and your contact details can be shared for review.');
+      return;
+    }
+
+    if (dealReviewRepresented === null) {
+      setDealReviewSubmitState('error');
+      setDealReviewSubmitMessage('Choose Yes or No for agent representation.');
       return;
     }
 
@@ -4036,6 +4047,7 @@ export default function HomePage() {
             market,
             reviewFocus: dealReviewFocus,
             notes,
+            representedByAgent: dealReviewRepresented,
             consentAccepted: dealReviewConsent
           },
           deal: {
@@ -4064,7 +4076,6 @@ export default function HomePage() {
             appRelease: appReleaseLabel,
             userAgent: typeof navigator === 'undefined' ? 'unknown' : navigator.userAgent,
             signedIn: Boolean(currentUser),
-            userId: currentUser?.id ?? null,
             activeDeal: activeDealDisplayName,
             activeDealId: activeDealId || null,
             activeStrategy,
@@ -5822,18 +5833,25 @@ export default function HomePage() {
             </div>
           </section>
 
-          <section className="section-inner-muted rounded-xl border border-orange-300/25 bg-orange-500/10 px-3 py-2.5 text-xs leading-relaxed text-orange-50">
-            <p className="font-semibold text-orange-100">Coming soon: paid broker review</p>
-            <p className="mt-1 text-orange-100/85">
-              This will launch as a paid feature for deal-level feedback on offer range, assumptions, strategy fit, and next steps from a licensed broker or approved review partner.
-            </p>
-          </section>
+          <div className="section-inner-muted rounded-xl px-3 py-2.5 text-xs leading-relaxed text-muted" aria-live="polite">
+            {dealReviewAvailable ? (
+              <>
+                <p className="font-semibold text-accent">Free deal review</p>
+                <p className="mt-1">Share the deal you’re working on and tell us what you’d like a second opinion on.</p>
+              </>
+            ) : dealReviewAvailable === null ? (
+              <p>Checking review availability…</p>
+            ) : (
+              <p>Deal review is temporarily unavailable.</p>
+            )}
+          </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1.5">
               <span className="settings-section-label text-[11px]">Name</span>
               <input
                 aria-label="Name"
+                disabled={dealReviewLocked}
                 value={dealReviewName}
                 onChange={(event) => {
                   setDealReviewName(event.target.value);
@@ -5848,6 +5866,7 @@ export default function HomePage() {
               <input
                 aria-label="Email"
                 type="email"
+                disabled={dealReviewLocked}
                 value={dealReviewEmail}
                 onChange={(event) => {
                   setDealReviewEmail(event.target.value);
@@ -5862,6 +5881,7 @@ export default function HomePage() {
               <span className="settings-section-label text-[11px]">Phone</span>
               <input
                 aria-label="Phone"
+                disabled={dealReviewLocked}
                 value={dealReviewPhone}
                 onChange={(event) => {
                   setDealReviewPhone(event.target.value);
@@ -5875,6 +5895,7 @@ export default function HomePage() {
               <span className="settings-section-label text-[11px]">Market / location</span>
               <input
                 aria-label="Market / location"
+                disabled={dealReviewLocked}
                 value={dealReviewMarket}
                 onChange={(event) => {
                   setDealReviewMarket(event.target.value);
@@ -5890,6 +5911,7 @@ export default function HomePage() {
             <span className="settings-section-label text-[11px]">What should be reviewed?</span>
             <select
               aria-label="What should be reviewed?"
+              disabled={dealReviewLocked}
               value={dealReviewFocus}
               onChange={(event) => {
                 setDealReviewFocus(event.target.value);
@@ -5909,6 +5931,7 @@ export default function HomePage() {
             <span className="settings-section-label text-[11px]">Notes</span>
             <textarea
               aria-label="Notes"
+              disabled={dealReviewLocked}
               value={dealReviewNotes}
               onChange={(event) => {
                 setDealReviewNotes(event.target.value.slice(0, DEAL_REVIEW_NOTES_MAX_LENGTH));
@@ -5917,16 +5940,41 @@ export default function HomePage() {
               maxLength={DEAL_REVIEW_NOTES_MAX_LENGTH}
               rows={4}
               className="feedback-input min-h-28 w-full resize-y rounded-xl border px-3 py-2 text-sm outline-none"
-              placeholder="What decision are you trying to make?"
+              placeholder={dealReviewFocus === 'Other' ? 'Tell us what you’d like reviewed.' : 'What decision are you trying to make?'}
             />
             <span className="block text-right text-[10px] text-muted">
               {dealReviewNotes.length}/{DEAL_REVIEW_NOTES_MAX_LENGTH}
             </span>
           </label>
 
+          <fieldset className="min-w-0 space-y-1.5" disabled={dealReviewLocked}>
+            <legend className="settings-section-label text-[11px]">Are you currently represented by a real estate agent on this deal?</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {([true, false] as const).map((represented) => (
+                <label key={String(represented)} className="feedback-input flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 text-sm focus-within:ring-2 focus-within:ring-[#fb8b23]">
+                  <input
+                    type="radio"
+                    name="deal-review-representation"
+                    value={represented ? 'yes' : 'no'}
+                    checked={dealReviewRepresented === represented}
+                    onChange={() => {
+                      setDealReviewRepresented(represented);
+                      setDealReviewSubmitState('idle');
+                      setDealReviewSubmitMessage(null);
+                    }}
+                    className="h-4 w-4 accent-[#fb8b23]"
+                    required
+                  />
+                  {represented ? 'Yes' : 'No'}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           <label className="section-inner-muted flex items-start gap-3 rounded-xl px-3 py-2.5 text-xs leading-relaxed text-muted">
             <input
               type="checkbox"
+              disabled={dealReviewLocked}
               checked={dealReviewConsent}
               onChange={(event) => {
                 setDealReviewConsent(event.target.checked);
@@ -5952,7 +6000,7 @@ export default function HomePage() {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="submit"
-              disabled={!DEAL_REVIEW_SUBMISSIONS_ENABLED || dealReviewSubmitState === 'sending' || dealReviewSubmitState === 'sent'}
+              disabled={!dealReviewAvailable || dealReviewLocked}
               className="btn-primary btn-new-deal tap-feedback min-h-10 rounded-xl px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-70"
             >
               {dealReviewSubmitState === 'sending' ? 'Sending...' : dealReviewSubmitState === 'sent' ? 'Sent' : 'Send for review'}
