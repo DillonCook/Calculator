@@ -4,7 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { createPortal } from 'react-dom';
 import { getDealReadiness } from '@/lib/deal-readiness';
-import { dealReviewFocusOptions } from '@/lib/deal-review';
+import { dealReviewFocusOptions, getDealReviewAvailability } from '@/lib/deal-review';
 import { readWorkoutSnapshot } from '@/lib/workout-snapshot';
 import { recordValidProperty, trackProductEvent } from '@/lib/product-analytics';
 import { getDebtTermIssues } from '@/lib/debt-terms';
@@ -24,6 +24,7 @@ import {
 import type { User } from '@supabase/supabase-js';
 import { AssumptionsPanel } from '@/components/dashboard/assumptions-panel';
 import { DealInputPanel } from '@/components/dashboard/deal-input-panel';
+import { DealReviewNotice } from '@/components/dashboard/deal-review-notice';
 import { DealWorkoutCard } from '@/components/dashboard/deal-workout-card';
 import { ProjectionStressTest } from '@/components/dashboard/projection-stress-test';
 import { DealsVaultPanel } from '@/components/dashboard/scenario-corner';
@@ -99,7 +100,7 @@ type FeedbackSource = 'settings' | 'reminder';
 type FeedbackSubmitState = 'idle' | 'sending' | 'sent' | 'error';
 type FeedbackViewport = 'desktop' | 'mobile';
 type DealReviewSubmitState = 'idle' | 'sending' | 'sent' | 'error';
-type DealReviewSource = 'desktop_header' | 'mobile_menu';
+type DealReviewSource = 'desktop_header' | 'mobile_menu' | 'announcement';
 type HeadlineMetricId =
   | 'cashToClose'
   | 'capRate'
@@ -1011,15 +1012,16 @@ export default function HomePage() {
   const [dealReviewSource, setDealReviewSource] = useState<DealReviewSource>('desktop_header');
   const [dealReviewSubmitState, setDealReviewSubmitState] = useState<DealReviewSubmitState>('idle');
   const [dealReviewSubmitMessage, setDealReviewSubmitMessage] = useState<string | null>(null);
+  const dealReviewCloseRef = useRef<HTMLButtonElement>(null);
   const dealReviewLocked = dealReviewSubmitState === 'sending' || dealReviewSubmitState === 'sent';
 
   useEffect(() => {
     if (!isDealReviewOpen) return;
+    if (dealReviewSource === 'announcement') dealReviewCloseRef.current?.focus({ preventScroll: true });
     const controller = new AbortController();
     const checkAvailability = async () => {
       try {
-        const response = await fetch('/api/deal-review', { signal: controller.signal, cache: 'no-store' });
-        const enabled = response.ok && (await response.json())?.enabled === true;
+        const enabled = await getDealReviewAvailability(controller.signal);
         if (!controller.signal.aborted) setDealReviewAvailable(enabled);
       } catch {
         if (!controller.signal.aborted) setDealReviewAvailable(false);
@@ -1027,7 +1029,7 @@ export default function HomePage() {
     };
     void checkAvailability();
     return () => controller.abort();
-  }, [isDealReviewOpen]);
+  }, [dealReviewSource, isDealReviewOpen]);
   const [isDealIdentityOpen, setIsDealIdentityOpen] = useState(false);
   const [isDesktopDealVaultOpen, setIsDesktopDealVaultOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -5822,6 +5824,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={closeDealReviewRequest}
+              ref={dealReviewCloseRef}
               className="tap-feedback section-action section-action-utility inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold"
               aria-label="Close deal review request"
             >
@@ -7328,6 +7331,10 @@ export default function HomePage() {
       {feedbackReminderDialog}
       {feedbackComposerDialog}
       {dealReviewDialog}
+      {isClientMounted && !isOnboardingOpen && !isHeaderModalOpen && !isSettingsOpen && !isAuthMenuOpen
+        && !isFeedbackPromptOpen && !isFeedbackComposerOpen
+        ? createPortal(<DealReviewNotice onOpenReview={() => openDealReviewRequest('announcement')} />, document.body)
+        : null}
 
       <OnboardingTour
         open={isOnboardingOpen}

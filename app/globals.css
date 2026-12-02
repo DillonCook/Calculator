@@ -3921,6 +3921,23 @@ html {
     color: #eef3f9;
   }
 
+  .deal-review-notice {
+    position: fixed;
+    z-index: 125;
+    right: max(env(safe-area-inset-right), 1rem);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
+    width: min(21rem, calc(100% - 2rem));
+    border-top: 2px solid #fb8b23;
+  }
+
+  @media (max-width: 1199px) {
+    .deal-review-notice {
+      right: max(env(safe-area-inset-right), 0.75rem);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
+      width: min(21rem, calc(100% - 1.5rem));
+    }
+  }
+
   .feedback-input {
     border-color: rgba(255, 255, 255, 0.14);
     background: rgba(255, 255, 255, 0.055);

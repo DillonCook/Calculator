@@ -193,6 +193,7 @@ const createSavedDealList = (count: number, prefix = 'Saved Deal') =>
 const DEFAULT_PROJECTION_STRATEGIES_STORAGE_KEY = 'dealcooker-default-projection-strategies:v2';
 const WORKSPACE_VIEW_MODE_STORAGE_KEY = 'dealcooker-workspace-view:v1';
 const ONBOARDING_STORAGE_KEY = 'dealcooker-onboarding-seen:v1';
+const DEAL_REVIEW_NOTICE_KEY = 'dealcooker-deal-review-announced';
 const FEEDBACK_OPEN_COUNT_DESKTOP_KEY = 'dealcooker-feedback-open-count:v1:desktop';
 const FEEDBACK_OPEN_COUNT_MOBILE_KEY = 'dealcooker-feedback-open-count:v1:mobile';
 const FEEDBACK_LAST_SENT_DESKTOP_KEY = 'dealcooker-feedback-last-sent-open-count:v1:desktop';
@@ -228,6 +229,7 @@ describe('dashboard integration', () => {
     setScenarioStorageOwner(null);
     window.localStorage.clear();
     window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+    window.localStorage.setItem(DEAL_REVIEW_NOTICE_KEY, '1');
     window.history.pushState({}, '', '/');
     setViewport(1280);
     writeScenarios([
@@ -1380,6 +1382,52 @@ describe('dashboard integration', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Sent' }));
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     fetchSpy.mockRestore();
+  });
+
+  it('shows the Deal Review announcement just once, even when reloading without dismissing', async () => {
+    window.localStorage.removeItem(DEAL_REVIEW_NOTICE_KEY);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: true }));
+    try {
+      const firstVisit = render(<HomePage />);
+      const notice = await screen.findByRole('region', { name: 'Deal Review is now available' }, { timeout: 2500 });
+      expect(within(notice).getByText('Get a free second opinion.')).toBeVisible();
+      expect(window.localStorage.getItem(DEAL_REVIEW_NOTICE_KEY)).toBe('1');
+      firstVisit.unmount();
+      fetchSpy.mockClear();
+      render(<HomePage />);
+      expect(screen.queryByRole('region', { name: 'Deal Review is now available' })).not.toBeInTheDocument();
+      expect(fetchSpy.mock.calls.filter(([url]) => url === '/api/deal-review')).toHaveLength(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('opens the review form directly from the one-time announcement', async () => {
+    window.localStorage.removeItem(DEAL_REVIEW_NOTICE_KEY);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: true }));
+    try {
+      render(<HomePage />);
+      const notice = await screen.findByRole('region', { name: 'Deal Review is now available' }, { timeout: 2500 });
+      await userEvent.click(within(notice).getByRole('button', { name: 'Request a review' }));
+      expect(await screen.findByRole('dialog', { name: 'Request a second opinion' })).toBeVisible();
+      expect(notice).not.toBeInTheDocument();
+      expect(fetchSpy.mock.calls.map(([, init]) => init?.method)).not.toContain('POST');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('does not announce paused Deal Review or mark it seen', async () => {
+    window.localStorage.removeItem(DEAL_REVIEW_NOTICE_KEY);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: false }));
+    try {
+      render(<HomePage />);
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('/api/deal-review', expect.anything()), { timeout: 2500 });
+      expect(screen.queryByRole('region', { name: 'Deal Review is now available' })).not.toBeInTheDocument();
+      expect(window.localStorage.getItem(DEAL_REVIEW_NOTICE_KEY)).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('sends a free deal review with consent, representation, and Other notes', async () => {
