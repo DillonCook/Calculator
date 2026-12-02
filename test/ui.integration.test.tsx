@@ -1390,7 +1390,7 @@ describe('dashboard integration', () => {
     try {
       const firstVisit = render(<HomePage />);
       const notice = await screen.findByRole('region', { name: 'Deal Review is now available' }, { timeout: 2500 });
-      expect(within(notice).getByText('Get a second opinion on your deal for free.')).toBeVisible();
+      expect(within(notice).getByText('Get a free second opinion.')).toBeVisible();
       expect(window.localStorage.getItem(DEAL_REVIEW_NOTICE_KEY)).toBe('1');
       firstVisit.unmount();
       fetchSpy.mockClear();

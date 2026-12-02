@@ -51,7 +51,7 @@ export function DealReviewNotice({ onOpenReview }: { onOpenReview: () => void })
           <div className="flex items-start justify-between gap-1">
             <div className="min-w-0">
               <h2 id="deal-review-notice-title" className="text-sm font-semibold">Deal Review is now available</h2>
-              <p className="mt-1 text-sm text-muted">Get a second opinion on your deal for free.</p>
+              <p className="mt-1 text-sm text-muted">Get a free second opinion.</p>
             </div>
             <button
               type="button"
@@ -66,7 +66,7 @@ export function DealReviewNotice({ onOpenReview }: { onOpenReview: () => void })
           </div>
           <button
             type="button"
-            className="btn-primary tap-feedback mt-3 min-h-11 rounded-xl px-3 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-[#fb8b23]"
+            className="tap-feedback mt-3 min-h-11 rounded-xl bg-[#ffad67] px-3 text-xs font-semibold text-[#2e1709] hover:bg-[#ffbd85] focus-visible:ring-2 focus-visible:ring-[#b34b00]"
             onClick={() => {
               setVisible(false);
               onOpenReview();
