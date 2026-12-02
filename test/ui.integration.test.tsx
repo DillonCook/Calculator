@@ -1384,6 +1384,71 @@ describe('dashboard integration', () => {
     fetchSpy.mockRestore();
   });
 
+  it.each([true, false])('gives the Deal Review announcement priority over a due feedback reminder (available: %s)', async enabled => {
+    vi.useFakeTimers();
+    window.localStorage.removeItem(DEAL_REVIEW_NOTICE_KEY);
+    window.localStorage.setItem(FEEDBACK_OPEN_COUNT_DESKTOP_KEY, '1');
+    authMockState.user = { id: 'feedback-priority-user', email: 'review-priority@example.test' };
+    let release!: (response: Response) => void;
+    const heldStatus = new Promise<Response>(resolve => { release = resolve; });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => heldStatus)
+      .mockImplementation(async () => Response.json({ enabled }));
+    const feedback = () => screen.queryByRole('dialog', { name: 'Send DealCooker feedback' });
+    const notice = () => screen.queryByRole('region', { name: 'Deal Review is now available' });
+    try {
+      render(<HomePage />);
+      await flushAuthEffects();
+      await advanceFeedbackPromptDelay();
+      expect(fetchSpy).toHaveBeenCalledWith('/api/deal-review', expect.anything());
+      expect(feedback()).not.toBeInTheDocument();
+      expect(notice()).not.toBeInTheDocument();
+      await act(async () => { release(Response.json({ enabled })); });
+      if (enabled) {
+        expect(notice()).toBeVisible();
+        expect(notice()?.querySelectorAll('.deal-review-icon-spark')).toHaveLength(3);
+        await advanceFeedbackPromptDelay();
+        expect(notice()).toBeVisible();
+        expect(feedback()).not.toBeInTheDocument();
+        fireEvent.click(within(notice()!).getByRole('button', { name: 'Request a review' }));
+        expect(notice()).not.toBeInTheDocument();
+        expect(feedback()).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Close deal review request' }));
+      } else {
+        expect(notice()).not.toBeInTheDocument();
+        expect(window.localStorage.getItem(DEAL_REVIEW_NOTICE_KEY)).toBeNull();
+      }
+      expect(feedback()).toBeVisible();
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases overdue feedback if the Deal Review status check stalls', async () => {
+    vi.useFakeTimers();
+    window.localStorage.removeItem(DEAL_REVIEW_NOTICE_KEY);
+    window.localStorage.setItem(FEEDBACK_OPEN_COUNT_DESKTOP_KEY, '1');
+    authMockState.user = { id: 'feedback-timeout-user', email: 'timeout@example.test' };
+    let complete!: (response: Response) => void;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+    const feedback = () => screen.queryByRole('dialog', { name: 'Send DealCooker feedback' });
+    try {
+      render(<HomePage />);
+      await flushAuthEffects();
+      await advanceFeedbackPromptDelay();
+      expect(feedback()).not.toBeInTheDocument();
+      await advanceFeedbackPromptDelay();
+      expect(feedback()).toBeVisible();
+      await act(async () => { complete(Response.json({ enabled: true })); });
+      expect(screen.queryByRole('region', { name: 'Deal Review is now available' })).not.toBeInTheDocument();
+      expect(window.localStorage.getItem(DEAL_REVIEW_NOTICE_KEY)).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the Deal Review announcement just once, even when reloading without dismissing', async () => {
     window.localStorage.removeItem(DEAL_REVIEW_NOTICE_KEY);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ enabled: true }));

@@ -401,7 +401,7 @@ html {
       filter 180ms ease;
   }
 
-  .btn-deal-review .deal-review-icon {
+  .deal-review-icon {
     overflow: visible;
   }
 
@@ -420,7 +420,7 @@ html {
     opacity: var(--review-lit, 0);
     transition: opacity 160ms ease-out;
   }
-  .btn-deal-review .deal-review-icon-stroke-gradient { opacity: var(--review-lit, 0); }
+  .deal-review-icon-stroke-gradient { opacity: var(--review-lit, 0); }
   .deal-review-icon-spark {
     opacity: var(--review-lit, 0);
     transform-box: fill-box;
@@ -3924,10 +3924,49 @@ html {
   .deal-review-notice {
     position: fixed;
     z-index: 125;
+    isolation: isolate;
     right: max(env(safe-area-inset-right), 1rem);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
     width: min(21rem, calc(100% - 2rem));
-    border-top: 2px solid #fb8b23;
+  }
+
+  .deal-review-notice::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1.25rem;
+    border-radius: 1rem 1rem 0 0;
+    pointer-events: none;
+    background:
+      linear-gradient(100deg, #ffa04f, #79c6ff 55%, #c294ff) top / 100% 2px no-repeat,
+      linear-gradient(110deg, #ff9b4c23, #79c6ff14, #c294ff22) top / 100% 60% no-repeat;
+    mask-image: linear-gradient(#000, transparent);
+    animation: review-notice-glow 880ms ease-out;
+  }
+
+  .deal-review-notice-mark {
+    --review-lit: 1;
+    --review-twinkle: review-twinkle;
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    flex: 0 0 2.375rem;
+    height: 2.375rem;
+    border-radius: 0.75rem;
+    color: #ffcf9a;
+  }
+
+  .deal-review-notice-mark svg { position: relative; }
+
+  @keyframes review-notice-glow {
+    from { opacity: 0.35; }
+    45% { opacity: 1; }
+    to { opacity: 0.82; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .deal-review-notice::before { animation: none; }
   }
 
   @media (max-width: 1199px) {
