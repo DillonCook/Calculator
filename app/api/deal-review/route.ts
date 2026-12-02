@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
+import { dealReviewFocusOptions } from '@/lib/deal-review';
 import { guardPublicRequest, readBoundedJson } from '@/lib/public-request-guard';
 
 import { getSupabaseAdminClient } from '@/lib/supabaseServer';
 
 export const runtime = 'nodejs';
 
-const resendApiKey = process.env.RESEND_API_KEY;
-const dealReviewToEmail = process.env.DEAL_REVIEW_TO_EMAIL || process.env.FEEDBACK_TO_EMAIL || 'dillon@theinvestoragent.io';
+const resendApiKey = process.env.RESEND_API_KEY?.trim();
+const dealReviewToEmail = process.env.DEAL_REVIEW_TO_EMAIL?.trim();
 const dealReviewFromEmail = process.env.DEAL_REVIEW_FROM_EMAIL || process.env.FEEDBACK_FROM_EMAIL || 'DealCooker <noreply@dealcooker.app>';
 const dealReviewSubmissionsEnabled = process.env.DEAL_REVIEW_SUBMISSIONS_ENABLED === '1';
 const MAX_FIELD_LENGTH = 240;
@@ -14,7 +15,7 @@ const MAX_NOTES_LENGTH = 1800;
 const MAX_JSON_LENGTH = 18000;
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const dealReviewAvailable = Boolean(dealReviewSubmissionsEnabled && resendApiKey && dealReviewToEmail && emailPattern.test(dealReviewToEmail));
 
 const asString = (value: unknown, maxLength = MAX_FIELD_LENGTH): string => {
   if (typeof value !== 'string') return '';
@@ -56,11 +57,15 @@ const serializeSnapshot = (value: unknown) => {
 const dealReviewResponse = (error: string, status: number) =>
   NextResponse.json({ ok: false, error }, { status, headers: { 'Cache-Control': 'no-store' } });
 
+export function GET() {
+  return NextResponse.json({ enabled: dealReviewAvailable }, { headers: { 'Cache-Control': 'no-store' } });
+}
+
 export async function POST(request: Request) {
   const denied = guardPublicRequest(request, 5, 65536);
   if (denied) return denied;
-  if (!dealReviewSubmissionsEnabled) {
-    return dealReviewResponse('Paid deal analysis is coming soon.', 403);
+  if (!dealReviewAvailable) {
+    return dealReviewResponse('Deal review is temporarily unavailable.', 503);
   }
 
   let rawBody: unknown;
@@ -83,8 +88,9 @@ export async function POST(request: Request) {
   const email = asString(contact.email);
   const phone = asString(contact.phone);
   const market = asString(requestDetails.market);
-  const reviewFocus = asString(requestDetails.reviewFocus, 80) || 'General deal review';
+  const reviewFocus = asString(requestDetails.reviewFocus, 80);
   const notes = asString(requestDetails.notes, MAX_NOTES_LENGTH);
+  const representedByAgent = requestDetails.representedByAgent;
   const consentAccepted = requestDetails.consentAccepted === true;
   const activeDeal = asString(deal.dealName, 180) || asString(context.activeDeal, 180) || 'Not provided';
   const activeStrategy = asString(context.activeStrategy, 60) || asString(deal.activeStrategy, 60) || 'Not provided';
@@ -94,8 +100,6 @@ export async function POST(request: Request) {
   const route = asString(context.route, 300) || 'unknown';
   const appRelease = asString(context.appRelease, 120) || 'unknown';
   const userAgent = asString(context.userAgent, 500) || asString(request.headers.get('user-agent'), 500) || 'unknown';
-  const userId = asString(context.userId, 120);
-  const userIdForStorage = uuidPattern.test(userId) ? userId : null;
 
   if (!email || !emailPattern.test(email)) {
     return dealReviewResponse('A valid email is required.', 400);
@@ -105,9 +109,12 @@ export async function POST(request: Request) {
     return dealReviewResponse('Consent is required before sending this deal for review.', 400);
   }
 
-  if (!resendApiKey) {
-    console.error('Deal review email is not configured: missing RESEND_API_KEY.');
-    return dealReviewResponse('Deal review email is not configured yet.', 503);
+  if (!dealReviewFocusOptions.some((option) => option === reviewFocus)) {
+    return dealReviewResponse('Choose what you’d like reviewed.', 400);
+  }
+
+  if (typeof representedByAgent !== 'boolean') {
+    return dealReviewResponse('Choose Yes or No for agent representation.', 400);
   }
 
   const submittedAt = new Date().toISOString();
@@ -117,6 +124,7 @@ export async function POST(request: Request) {
     'Request',
     `Submitted at: ${submittedAt}`,
     `Review focus: ${reviewFocus}`,
+    `Represented by a real estate agent: ${representedByAgent ? 'Yes' : 'No'}`,
     `Market / location: ${market || 'Not provided'}`,
     `Notes: ${notes || 'Not provided'}`,
     `Consent accepted: ${String(consentAccepted)}`,
@@ -147,7 +155,6 @@ export async function POST(request: Request) {
     `App release: ${appRelease}`,
     `Browser: ${userAgent}`,
     `Signed in: ${String(Boolean(context.signedIn))}`,
-    `User ID: ${asString(context.userId, 120) || 'Not provided'}`,
     `Active deal ID: ${asString(context.activeDealId, 120) || 'Not provided'}`,
     `Saved deals: ${asNumberText(context.savedDealCount)}`,
     '',
@@ -160,6 +167,7 @@ export async function POST(request: Request) {
   try {
     response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(8_000),
       headers: {
         Authorization: `Bearer ${resendApiKey}`,
         'Content-Type': 'application/json'
@@ -178,11 +186,7 @@ export async function POST(request: Request) {
   }
 
   if (!response.ok) {
-    const responseBody = await response.text().catch(() => '');
-    console.error('Deal review email rejected by Resend:', {
-      status: response.status,
-      body: responseBody.slice(0, 800)
-    });
+    console.error('Deal review email rejected by Resend:', { status: response.status });
     return dealReviewResponse('Deal review email service rejected the request.', 502);
   }
 
@@ -191,7 +195,8 @@ export async function POST(request: Request) {
 
   if (supabase) {
     const { error } = await supabase.from('deal_review_requests').insert({
-      user_id: userIdForStorage,
+      // This public endpoint cannot attest to an account ID supplied in the request.
+      user_id: null,
       contact_name: name || null,
       contact_email: email,
       contact_phone: phone || null,
@@ -213,6 +218,7 @@ export async function POST(request: Request) {
       dscr: asNullableNumber(result.dscr),
       payload_snapshot: deal.snapshot ?? {},
       context: {
+        representedByAgent,
         source: asString(context.source, 60) || 'unknown',
         route,
         appRelease,
