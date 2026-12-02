@@ -24,7 +24,7 @@ import {
 import type { User } from '@supabase/supabase-js';
 import { AssumptionsPanel } from '@/components/dashboard/assumptions-panel';
 import { DealInputPanel } from '@/components/dashboard/deal-input-panel';
-import { DealReviewNotice } from '@/components/dashboard/deal-review-notice';
+import { DealReviewNotice, useDealReviewNotice } from '@/components/dashboard/deal-review-notice';
 import { DealWorkoutCard } from '@/components/dashboard/deal-workout-card';
 import { ProjectionStressTest } from '@/components/dashboard/projection-stress-test';
 import { DealsVaultPanel } from '@/components/dashboard/scenario-corner';
@@ -39,6 +39,7 @@ import { TimelineCard } from '@/components/dashboard/timeline-card';
 import { PwaInstallBanner, PWA_OPEN_INSTALL_EVENT, PWA_QUALIFY_INSTALL_EVENT } from '@/components/dashboard/pwa-install-banner';
 import { inputClass } from '@/components/dashboard/form-fields';
 import { CashFlowRibbon } from '@/components/ui/cash-flow-ribbon';
+import { DealReviewMark } from '@/components/ui/deal-review-mark';
 import { ResultInk } from '@/components/ui/result-ink';
 import { SettingsGlyph } from '@/components/ui/settings-glyph';
 import { KpiCard } from '@/components/ui/kpi-card';
@@ -993,7 +994,7 @@ export default function HomePage() {
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [isClientMounted, setIsClientMounted] = useState(false);
   const [feedbackViewport, setFeedbackViewport] = useState<FeedbackViewport | null>(null);
-  const [isFeedbackPromptOpen, setIsFeedbackPromptOpen] = useState(false);
+  const [isFeedbackPromptDue, setIsFeedbackPromptDue] = useState(false);
   const [isFeedbackComposerOpen, setIsFeedbackComposerOpen] = useState(false);
   const [feedbackSource, setFeedbackSource] = useState<FeedbackSource>('settings');
   const [feedbackDraft, setFeedbackDraft] = useState('');
@@ -1748,6 +1749,10 @@ export default function HomePage() {
   ];
   const activeDealDisplayName = model.purchase.dealName || 'New Deal';
   const isHeaderModalOpen = isStrategyWorkOpen || isDealIdentityOpen || isDesktopDealVaultOpen || isDealReviewOpen || compactSheetView !== null;
+  const canShowPassiveNotice = isClientMounted && !isOnboardingOpen && !isHeaderModalOpen
+    && !isSettingsOpen && !isAuthMenuOpen && !isFeedbackComposerOpen;
+  const dealReviewNotice = useDealReviewNotice(canShowPassiveNotice);
+  const isFeedbackPromptOpen = isFeedbackPromptDue && !dealReviewNotice.holdsFeedback && canShowPassiveNotice;
   const headerChromeMutedClass = isHeaderModalOpen
     ? 'pointer-events-none select-none blur-[6px] opacity-30 saturate-[0.7] transition duration-200 ease-out'
     : 'transition duration-200 ease-out';
@@ -2648,8 +2653,7 @@ export default function HomePage() {
     let promptTimer: number | null = null;
     if (shouldPrompt) {
       promptTimer = window.setTimeout(() => {
-        setFeedbackSource('reminder');
-        setIsFeedbackPromptOpen(true);
+        setIsFeedbackPromptDue(true);
       }, FEEDBACK_PROMPT_DELAY_MS);
     }
 
@@ -3970,7 +3974,7 @@ export default function HomePage() {
     setFeedbackDraft('');
     setFeedbackSubmitState('idle');
     setFeedbackSubmitMessage(null);
-    setIsFeedbackPromptOpen(false);
+    setIsFeedbackPromptDue(false);
     setIsSettingsOpen(false);
     setCompactSheetView(null);
     setIsFeedbackComposerOpen(true);
@@ -5045,38 +5049,6 @@ export default function HomePage() {
     'pr-1 [overflow-anchor:none]';
   const desktopUtilityButtonClassName =
     'header-utility-button tap-feedback shrink-0';
-  const renderDealReviewIcon = (idPrefix: string) => {
-    const gradientId = `${idPrefix}-gradient`;
-    const shapeId = `${idPrefix}-shape`;
-
-    return (
-      <>
-      <span className="review-aura" aria-hidden="true" />
-      <svg viewBox="0 0 20 20" className="deal-review-icon h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradientId} x1="3" y1="4" x2="17" y2="15" gradientUnits="userSpaceOnUse">
-            <stop stopColor="#ffc079" />
-            <stop offset="50%" stopColor="#a7ddff" />
-            <stop offset="100%" stopColor="#dbacff" />
-          </linearGradient>
-          <g id={shapeId}>
-            <path d="M4.5 5.25h7.25a2.75 2.75 0 0 1 2.75 2.75v6.25H7.25A2.75 2.75 0 0 1 4.5 11.5V5.25Z" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M7 8h5M7 10.5h3.25" strokeLinecap="round" />
-            <path d="M13.25 4.25 14 2.75l.75 1.5 1.5.75-1.5.75L14 7.25l-.75-1.5-1.5-.75 1.5-.75Z" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="m12.75 14.25 2 2 3.25-4" strokeLinecap="round" strokeLinejoin="round" />
-          </g>
-        </defs>
-        <use className="deal-review-icon-stroke-base" href={`#${shapeId}`} />
-        <use className="deal-review-icon-stroke-gradient" href={`#${shapeId}`} stroke={`url(#${gradientId})`} />
-        <g className="deal-review-icon-sparkles" fill="currentColor" stroke="none">
-          <path className="deal-review-icon-spark ember" d="m1 0 .7 2.1 2 .7-2 .7L1 5.6l-.7-2.1-2-.7 2-.7Z" />
-          <path className="deal-review-icon-spark ice" d="m20 2 .5 1.5 1.6.5-1.6.5L20 6l-.5-1.5L18 4l1.5-.5Z" />
-          <path className="deal-review-icon-spark violet" d="m18 16 .6 1.8 1.8.6-1.8.6L18 21l-.6-2-1.8-.6 1.8-.6Z" />
-        </g>
-      </svg>
-      </>
-    );
-  };
 
   const desktopPerformanceDashboard = (
     <div className="[overflow-anchor:none]">
@@ -5676,7 +5648,7 @@ export default function HomePage() {
           </div>
           <button
             type="button"
-            onClick={() => setIsFeedbackPromptOpen(false)}
+            onClick={() => setIsFeedbackPromptDue(false)}
             className="tap-feedback section-action section-action-utility inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-semibold"
             aria-label="Close feedback reminder"
           >
@@ -5696,7 +5668,7 @@ export default function HomePage() {
           </button>
           <button
             type="button"
-            onClick={() => setIsFeedbackPromptOpen(false)}
+            onClick={() => setIsFeedbackPromptDue(false)}
             className="tap-feedback section-action section-action-utility min-h-10 rounded-xl px-3 py-2 text-sm font-medium"
           >
             Not now
@@ -6649,7 +6621,7 @@ export default function HomePage() {
                     aria-label="Request deal review"
                     data-hoverbox="Request deal review"
                   >
-                    {renderDealReviewIcon('desktop-deal-review-icon')}
+                    <DealReviewMark idPrefix="desktop-deal-review-icon" className="h-4 w-4" />
                     <span className="sr-only">Request deal review</span>
                   </button>
                   <div className="relative">
@@ -7331,10 +7303,17 @@ export default function HomePage() {
       {feedbackReminderDialog}
       {feedbackComposerDialog}
       {dealReviewDialog}
-      {isClientMounted && !isOnboardingOpen && !isHeaderModalOpen && !isSettingsOpen && !isAuthMenuOpen
-        && !isFeedbackPromptOpen && !isFeedbackComposerOpen
-        ? createPortal(<DealReviewNotice onOpenReview={() => openDealReviewRequest('announcement')} />, document.body)
-        : null}
+      {isClientMounted ? createPortal(
+        <DealReviewNotice
+          visible={dealReviewNotice.visible}
+          onDismiss={dealReviewNotice.dismiss}
+          onOpenReview={() => {
+            dealReviewNotice.dismiss();
+            openDealReviewRequest('announcement');
+          }}
+        />,
+        document.body
+      ) : null}
 
       <OnboardingTour
         open={isOnboardingOpen}
