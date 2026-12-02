@@ -689,8 +689,8 @@ describe('dashboard integration', () => {
 
     expect(dealBasicsTab).toHaveAttribute('data-completion', 'complete');
     expect(dealBasicsTab).toHaveAccessibleName('Deal Basics, Complete');
-    expect(expensesTab).toHaveAttribute('data-completion', 'complete');
-    expect(expensesTab).toHaveAccessibleName('Expenses, Complete');
+    expect(expensesTab).toHaveAttribute('data-completion', 'optional');
+    expect(expensesTab).toHaveAccessibleName('Expenses, Using estimates');
     expect(strategyTab).toHaveAttribute('data-completion', 'incomplete');
     expect(strategyTab).toHaveAccessibleName(/Strategy, \d+ missing/i);
     expect(advancedTab).toHaveAttribute('data-completion', 'optional');
@@ -1084,6 +1084,36 @@ describe('dashboard integration', () => {
     expect(adminLink).toHaveAttribute('href', '/admin/analytics');
     expect(adminLink).toHaveClass('inline-flex', 'w-auto', 'min-w-[10rem]');
     expect(adminLink).not.toHaveClass('w-full');
+  });
+
+  it('focuses the nightly rate in the mounted phone spreadsheet', async () => {
+    setViewport(390);
+    const model = seedDesktopKpiDeal();
+    model.airbnb.adr = 0;
+    model.airbnb.annualRevenueOverride = null;
+    model.uiState = { activeStrategy: 'longTerm', projectionStrategies: ['longTerm', 'airbnb'] };
+    writeScenarios([createScenarioRecord(model)]);
+    window.localStorage.setItem(WORKSPACE_VIEW_MODE_STORAGE_KEY, 'sheet');
+    render(<HomePage />);
+    const sheet = within(await screen.findByLabelText('Spreadsheet deal workspace'));
+    await userEvent.click(await sheet.findByRole('button', { name: 'Add nightly rate' }));
+    await waitFor(() => expect(sheet.getByRole('spinbutton', { name: 'ADR' })).toHaveFocus());
+  });
+
+  it('withholds spreadsheet turnaround cash flow until financing is valid', async () => {
+    const model = seedDesktopKpiDeal();
+    model.purchase.loanTermYears = 0;
+    model.longTerm.turnaround.enabled = true;
+    model.uiState = { activeStrategy: 'longTerm', projectionStrategies: ['longTerm'] };
+    writeScenarios([createScenarioRecord(model)]);
+    window.localStorage.setItem(WORKSPACE_VIEW_MODE_STORAGE_KEY, 'sheet');
+    render(<HomePage />);
+    const summary = within(await screen.findByLabelText('Deal summary'));
+    expect(summary.queryByText('After rehab / mo')).not.toBeInTheDocument();
+    expect(summary.queryByText('Total invested')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Loan term (years)' }), { target: { value: '30' } });
+    await waitFor(() => expect(summary.getByText('After rehab / mo')).toBeInTheDocument());
+    expect(summary.getByText('Total invested')).toBeInTheDocument();
   });
 
   it('switches between dashboard and spreadsheet workspace views from settings', async () => {
@@ -2072,6 +2102,8 @@ describe('dashboard integration', () => {
     await user.type(rentInput, '30');
 
     expect(rentInput).toHaveValue(30);
+    expect(screen.queryByText('Commercial outputs')).not.toBeInTheDocument();
+    selectDesktopWorkspace('Projection');
     const commercialOutputs = screen.getByText('Commercial outputs').closest('section');
     expect(commercialOutputs).not.toBeNull();
     expect(commercialOutputs?.closest('.scenario-digest-collapse')).toHaveClass('scenario-digest-collapse-open');
@@ -2242,6 +2274,24 @@ describe('dashboard integration', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: /cash flow trend details/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { strategy: 'purchase' as const, action: 'Add base rent', target: 'Base rent ($/sq ft/year)' },
+    { strategy: 'padSplit' as const, action: 'Add weekly rate', target: 'Weekly rate / room' },
+    { strategy: 'brrrr' as const, action: 'Add refinance loan term (1 month–100 years)', target: 'Refi amortization (years)' }
+  ])('focuses the promised field when Compare says $action', async ({strategy, action, target}) => {
+    const model = seedDesktopKpiDeal();
+    Object.assign(model.commercial, { grossLeasableAreaSqft: 1200, occupiedSqft: 1000, averageBaseRentPerSqftYear: 0 });
+    Object.assign(model.padSplit, { rentableRooms: 4, avgWeeklyRatePerRoom: 0, annualRevenueOverride: null });
+    Object.assign(model.brrrr, { refinanceLtvPercent: 0.7, refinanceTermYears: 0, holdingMonths: 2 });
+    model.uiState = { activeStrategy: 'longTerm', projectionStrategies: ['longTerm', strategy] };
+    writeScenarios([createScenarioRecord(model)]);
+    render(<HomePage />);
+    selectDesktopWorkspace('Compare');
+    const board = screen.getByRole('region', { name: 'Strategy comparison board' });
+    await userEvent.click(await within(board).findByRole('button', { name: action }));
+    await waitFor(() => expect(screen.getByRole('spinbutton', { name: target })).toHaveFocus());
   });
 
   it('filters the desktop projections board per deal from local board controls', async () => {
@@ -2572,10 +2622,11 @@ describe('dashboard integration', () => {
     expect(screen.queryByText('Stabilize scenario (12-month underwrite)')).not.toBeInTheDocument();
   });
 
-  it('keeps commercial and turnaround output panels visible while switching strategies repeatedly', async () => {
+  it('keeps commercial and turnaround output panels available in Projection while switching strategies repeatedly', async () => {
     render(<HomePage />);
     const user = userEvent.setup();
     const selector = screen.getByLabelText('Desktop strategy selector');
+    selectDesktopWorkspace('Projection');
 
     await user.click(within(selector).getByRole('button', { name: 'Long-Term turnaround' }));
     let turnaroundOutputs = screen.getByText('Long-term turnaround outputs').closest('section');
@@ -2639,7 +2690,8 @@ describe('dashboard integration', () => {
         }
       }
     };
-    const stabilizedSummary = calculateDeal(stabilizedModel).longTerm.longTermTurnaroundSummary;
+    const stabilizedOutput = calculateDeal(stabilizedModel).longTerm;
+    const stabilizedSummary = stabilizedOutput.longTermTurnaroundSummary;
 
     expect(screen.getByTestId('kpi-cash-on-cash')).toHaveTextContent(
       percentFormatter.format(baselineLongTerm.cashOnCashReturn)
@@ -2652,6 +2704,11 @@ describe('dashboard integration', () => {
     );
     expect(screen.getByLabelText('Cash on Cash strategy context')).toHaveTextContent('Long-Term');
 
+    expect(screen.queryByText('Long-term turnaround outputs')).not.toBeInTheDocument();
+    expect(screen.getByText('After rehab').parentElement).toHaveTextContent(
+      currencyFormatter.format(stabilizedOutput.monthlyCashFlow)
+    );
+    await user.click(screen.getByRole('button', { name: /View projection/i }));
     const turnaroundOutputs = screen.getByText('Long-term turnaround outputs').closest('section');
     expect(turnaroundOutputs).not.toBeNull();
     const turnaroundQueries = within(turnaroundOutputs as HTMLElement);

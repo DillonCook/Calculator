@@ -12,6 +12,7 @@ import {
 } from '@/lib/tax-insurance';
 
 interface DealInputPanelProps {
+  compactOwnership?: boolean;
   value: DealInputModel;
   onChange: (next: DealInputModel) => void;
   onKnownOverlayModelChange?: (next: DealInputModel | null) => void;
@@ -571,6 +572,7 @@ export function DealInputPanel({
   preferredCoreSection,
   titleOverride,
   showHeading = true,
+  compactOwnership = false,
   contentViewportClassName,
   variant = 'panel'
 }: DealInputPanelProps) {
@@ -727,6 +729,7 @@ export function DealInputPanel({
   const panelTitle = titleOverride ?? (forcedCoreSection ? coreSectionMeta[forcedCoreSection].title : 'Purchase');
   const panelSummary = coreSectionMeta[resolvedCoreSection].summary;
   const showOwnershipModeToggle = forcedCoreSection !== 'expenses';
+  const inlineOwnership = compactOwnership && showHeading && !collapsible && showOwnershipModeToggle;
   const showCoreSectionTabs = !forcedCoreSection;
   const contentSectionClassName = isEmbedded ? 'space-y-3' : 'section-inner rounded-xl p-2.5 sm:p-3';
   const infoNoteClassName = isEmbedded ? 'workbench-note' : 'section-inner-muted rounded-lg px-2.5 py-2 text-xs text-muted';
@@ -748,8 +751,9 @@ export function DealInputPanel({
           </span>
         </button>
       ) : (
-        <div className={isEmbedded ? 'workbench-panel-heading' : 'mb-3 sm:mb-4'}>
+        <div className={inlineOwnership ? 'compact-purchase-heading' : isEmbedded ? 'workbench-panel-heading' : 'mb-3 sm:mb-4'}>
           <h2 className="text-base font-semibold sm:text-lg">{panelTitle}</h2>
+          {inlineOwnership ? <button type="button" aria-pressed={isOwnedMode} onClick={() => update('purchase', 'ownershipMode', isOwnedMode ? 'purchase' : 'owned')} className="section-action section-action-input rounded-lg px-2 text-xs font-medium">{isOwnedMode ? 'Buying instead?' : 'Already own it?'}</button> : null}
           {isEmbedded && panelSummary ? <p className="dashboard-meta text-sm">{panelSummary}</p> : null}
         </div>
       )}
@@ -757,7 +761,7 @@ export function DealInputPanel({
       <div className="panel-collapse" data-open={!isPanelCollapsed}>
         <div className="panel-collapse-inner">
           <div className={contentViewportClassName}>
-            {showOwnershipModeToggle ? (
+            {showOwnershipModeToggle && !inlineOwnership ? (
               <button
                 type="button"
                 aria-pressed={isOwnedMode}

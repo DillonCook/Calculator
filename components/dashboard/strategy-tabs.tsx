@@ -23,6 +23,7 @@ interface StrategyTabsProps {
   };
   actionSlot?: ReactNode;
   embeddedInRail?: boolean;
+  foldQuickScan?: boolean;
 }
 
 const QuickScanPanel = ({
@@ -67,6 +68,7 @@ export function StrategyTabs({
   onLongTermTurnaroundChange,
   quickScan,
   actionSlot,
+  foldQuickScan = false,
   embeddedInRail = false
 }: StrategyTabsProps) {
   const selectLongTermMode = (turnaroundEnabled: boolean) => {
@@ -156,7 +158,12 @@ export function StrategyTabs({
 
           {quickScan ? (
             <div key={`quick-scan-desktop-${quickScan.title}`} className="quick-scan-inline hidden min-w-0 md:block">
-              <QuickScanPanel quickScan={quickScan} embedded />
+              {foldQuickScan ? (
+                <details className="build-quick-scan">
+                  <summary><strong>{quickScan.title}</strong><span>Quick scan</span></summary>
+                  <ul className="quick-scan-points">{quickScan.points.map(point => <li key={point} className="quick-scan-point"><span className="quick-scan-dot" aria-hidden="true"/>{point}</li>)}</ul>
+                </details>
+              ) : <QuickScanPanel quickScan={quickScan} embedded />}
             </div>
           ) : null}
 

@@ -8,6 +8,7 @@ import { getNegativeValueStyle } from '@/lib/negative-value-color';
 import { annualizeCashFlowTotal, getProjectionMetrics } from '@/lib/projection-metrics';
 import { useFloatingTooltipPosition } from '@/lib/use-floating-tooltip-position';
 import { useModalFocus } from '@/lib/use-modal-focus';
+import { getDealReadiness } from '@/lib/deal-readiness';
 
 const strategyLabels: Record<StrategyKey, string> = {
   purchase: 'Commercial',
@@ -31,6 +32,7 @@ interface StrategyComparisonProps {
   hideHeader?: boolean;
   visibleStrategies?: StrategyKey[];
   onToggleVisibleStrategy?: (strategy: StrategyKey) => void;
+  onCompleteStrategy?: (strategy: StrategyKey) => void;
 }
 
 export function StrategyComparison({
@@ -42,7 +44,8 @@ export function StrategyComparison({
   lockBoardOpen = false,
   hideHeader = false,
   visibleStrategies,
-  onToggleVisibleStrategy
+  onToggleVisibleStrategy,
+  onCompleteStrategy
 }: StrategyComparisonProps) {
   const [activeModal, setActiveModal] = useState<'equity' | 'cashflow' | null>(null);
   const [isBoardOpen, setIsBoardOpen] = useState(lockBoardOpen ? true : defaultBoardOpen);
@@ -54,7 +57,7 @@ export function StrategyComparison({
       setActiveModal(null);
     }
   );
-  const rows = useMemo(() => {
+  const selectedRows = useMemo(() => {
     const selectedStrategies =
       visibleStrategies && visibleStrategies.length > 0
         ? strategyOrder.filter((strategy) => visibleStrategies.includes(strategy))
@@ -62,9 +65,11 @@ export function StrategyComparison({
 
     return selectedStrategies.map((strategy) => ({
       key: strategy,
-      label: getStrategyLabel(strategy, data)
+      label: getStrategyLabel(strategy, data),
+      missing: getDealReadiness(input, strategy).missing
     }));
-  }, [data, visibleStrategies]);
+  }, [data, input, visibleStrategies]);
+  const rows = useMemo(() => selectedRows.filter(row => !row.missing.length), [selectedRows]);
 
   useEffect(() => {
     setIsBoardOpen(lockBoardOpen ? true : defaultBoardOpen);
@@ -470,7 +475,7 @@ export function StrategyComparison({
               {onToggleVisibleStrategy ? (
                 <div aria-label="Projections board strategy selection" role="group" className="flex flex-wrap gap-1.5">
                   {strategyOrder.map((strategy) => {
-                    const isSelected = rows.some((row) => row.key === strategy);
+                    const isSelected = selectedRows.some((row) => row.key === strategy);
 
                     return (
                       <button
@@ -519,6 +524,13 @@ export function StrategyComparison({
           </button>
         ) : null}
 
+        {(inlineModelingViews || lockBoardOpen || hideHeader || isBoardOpen) && selectedRows.filter(row => row.missing.length).map(row => {
+          const action = row.missing.length === 1 && row.missing[0] === 'ADR' ? 'Add nightly rate' : `Add ${row.missing[0]}`;
+          return <div className="comparison-missing-row" key={row.key} role="group" aria-label={`${row.label}: incomplete`}>
+            <strong>{row.label}</strong>
+            {onCompleteStrategy ? <button className="section-action section-action-projection rounded-lg px-3 py-2 text-sm" type="button" onClick={() => onCompleteStrategy(row.key)}>{action}</button> : <span>{action}</span>}
+          </div>;
+        })}
         {inlineModelingViews || lockBoardOpen || hideHeader ? (
           inlineModelingViews ? inlineComparisonCards : boardContent
         ) : (

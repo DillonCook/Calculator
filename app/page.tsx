@@ -162,6 +162,15 @@ const SAMPLE_DEAL_NAME = 'Tampa Duplex - Sample Deal';
 const anonymousDealLimitMessage = `Sign in to save more than ${ANONYMOUS_DEAL_LIMIT} deals. You can still open, edit, export, or delete existing saved deals.`;
 const headlineMetricKeySet = new Set<HeadlineMetricId>(headlineMetricOptions.map((option) => option.id));
 const compactDealDateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+// Readiness describes the missing input; navigate to its actual editor rather than the first control.
+const comparisonFieldLabels: Readonly<Partial<Record<string, string>>> = {
+  'purchase price': 'Purchase price', 'down payment': 'Down payment %', 'interest rate': 'Interest rate %',
+  'purchase loan term': 'Loan term (years)', 'HELOC term': 'HELOC term (years)',
+  'remaining mortgage term': 'Mortgage term left (years) for projections', 'refinance loan term': 'Refi amortization (years)',
+  'gross leasable area': 'Gross leasable area (sq ft)', 'leased area': 'Leased area (sq ft)',
+  'base rent': 'Base rent ($/sq ft/year)', 'gross rent': 'Gross rent / mo', ADR: 'ADR',
+  'rentable rooms': 'Rentable rooms', 'weekly rate': 'Weekly rate / room'
+};
 const compactStrategyDescriptions: Record<StrategyKey, string> = {
   purchase: 'Commercial rent-roll underwriting',
   longTerm: 'Traditional rental hold',
@@ -1682,6 +1691,8 @@ export default function HomePage() {
   }, []);
 
   const activeStrategyLabel = activeModeLabel;
+  const usesEstimatedExpenses = model.purchase.ownershipMode === 'purchase' &&
+    (model.purchase.propertyTaxAnnualOverride == null || model.purchase.insuranceAnnualOverride == null);
   const compactInputSections = [
     {
       key: 'core' as const,
@@ -1700,9 +1711,9 @@ export default function HomePage() {
       key: 'expenses' as const,
       label: 'Expenses',
       desktopLabel: 'Expenses',
-      summary: 'Variables',
-      completion: 'complete' as const,
-      completionLabel: 'Complete'
+      summary: usesEstimatedExpenses ? 'Estimated' : 'Manual',
+      completion: 'optional' as const,
+      completionLabel: usesEstimatedExpenses ? 'Using estimates' : 'Manual inputs'
     },
     {
       key: 'strategy' as const,
@@ -1759,11 +1770,14 @@ export default function HomePage() {
       ? priorityMetricOutput.monthlyCashFlowExcludingReserves ?? priorityMetricOutput.monthlyCashFlow
       : priorityMetricOutput.monthlyCashFlow;
   const priorityMetricTitle = isFlipStrategy ? 'Net profit' : 'Monthly cash flow';
+  const compactReadoutTitle = isLongTermTurnaroundActive ? 'Cash flow / mo · as entered' : priorityMetricTitle;
   const priorityMetricSubtitle = isFlipStrategy
     ? 'Projected profit after cash invested, sale costs, debt payoff, and carry costs'
-    : null;
-  const priorityMetricNegativeStyle = getNegativeValueStyle(priorityMetricValue, { kind: 'currency' });
+    : isLongTermTurnaroundActive ? 'As entered, before the turnaround.' : null;
+  const priorityMetricNegativeStyle = isLightMode && priorityMetricValue >= 0
+    ? undefined : getNegativeValueStyle(priorityMetricValue, { kind: 'currency' });
   const formattedPriorityMetricValue = currencyFormatter.format(priorityMetricValue);
+  const turnaroundForecastLabel = currencyFormatter.format(includeReserves ? activeOutput.monthlyCashFlow : activeOutput.monthlyCashFlowExcludingReserves ?? activeOutput.monthlyCashFlow);
   const priorityMetricMotionContext = `${activeModeLabel}:${priorityMetricTitle}`;
   const priorityMetricMotionSourceRef = useRef<{ context: string; value: number } | null>(null);
   const [priorityMetricMotion, setPriorityMetricMotion] = useState({ key: 0, context: '' });
@@ -2129,6 +2143,39 @@ export default function HomePage() {
     setCompactMode('inputs');
     setCompactInputSection('core');
     setInputRecoveryTarget('compact');
+  };
+
+  const openComparisonInputs = (strategy: StrategyKey) => {
+    const { missing, sections } = getDealReadiness(model, strategy);
+    if (!missing.length) return;
+    const issue = missing[0].split(' (')[0];
+    handleStrategyChange(strategy);
+    if (issue === 'deal name') {
+      openDealIdentityEditor();
+      window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>('[role="dialog"] input[placeholder="Deal title"]')?.focus());
+      return;
+    }
+    // Refinance validity is a debt check, but its editable term lives in BRRRR, not Deal Basics.
+    const core = issue !== 'refinance loan term' && sections.core.includes(missing[0]);
+    const section = core ? 'core' : 'strategy';
+    const compactStudio = workspaceViewMode !== 'sheet' && isMobileViewport;
+    if (compactStudio) { setCompactMode('inputs'); setCompactInputSection(section); }
+    else if (workspaceViewMode !== 'sheet') { setDesktopWorkspaceMode('build'); setDesktopInputSection(section); }
+    const host = compactStudio ? (core ? mobileCoreSectionRef : mobileStrategyInputsRef)
+      : (core ? desktopCoreSectionRef : desktopStrategyInputsRef);
+    window.requestAnimationFrame(() => {
+      const label = issue === 'ARV' ? (strategy === 'brrrr' ? 'BRRRR ARV' : 'Flip ARV') : comparisonFieldLabels[issue];
+      const field = label ? host.current?.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`) : null;
+      if (!field) return;
+      const focus = () => {
+        if (!field.isConnected) return;
+        field.focus({ preventScroll: true });
+        field.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+      };
+      const disclosure = field.closest('.panel-collapse[data-open="false"]')?.parentElement?.querySelector<HTMLButtonElement>(':scope > button[aria-expanded="false"]');
+      if (disclosure) { disclosure.click(); window.requestAnimationFrame(focus); }
+      else focus();
+    });
   };
 
   const completeOnboarding = () => {
@@ -4928,6 +4975,7 @@ export default function HomePage() {
           resolveListingDealName={resolveListingDealName}
           defaultAdvancedOptionsOpen={false}
           forcedCoreSection="purchaseFinancing"
+          compactOwnership
         />
       </div>
 
@@ -4973,17 +5021,17 @@ export default function HomePage() {
   );
 
   const headlineMetricSection = (
-    <section className="dashboard-secondary-shell section-shell section-shell-analysis rounded-2xl p-3 shadow-soft">
+    <section className="dashboard-secondary-shell mobile-stats-ledger section-shell section-shell-analysis rounded-2xl p-3 shadow-soft" aria-label="Supporting metrics">
       {isFlipStrategy ? (
         <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
           <span className="dashboard-meta text-[11px]">Flip-specific KPIs</span>
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 max-[359px]:grid-cols-1 sm:grid-cols-2 sm:gap-3 xl:grid-cols-6">
+      <div className="mobile-stats-rows">
         {activeHeadlineMetricIds.map((metricId) => (
           <div key={`headline-metric-${metricId}`} className="min-w-0 h-full [&>div]:h-full">
-            {renderHeadlineMetricCard(metricId)}
+            {renderHeadlineMetricCard(metricId, 'inline')}
           </div>
         ))}
       </div>
@@ -5044,6 +5092,7 @@ export default function HomePage() {
         input={model}
         holdYears={model.assumptions.holdYears}
         visibleStrategies={desktopWorkspaceMode === 'projection' ? [activeStrategy] : compactCompareSelection}
+        onCompleteStrategy={openComparisonInputs}
         onToggleVisibleStrategy={desktopWorkspaceMode === 'compare' ? toggleCompactProjectionStrategy : undefined}
         defaultBoardOpen
         inlineModelingViews
@@ -5117,13 +5166,13 @@ export default function HomePage() {
               </div>
             ) : null}
 
-            <div className="relative z-10 pr-16">
+            <div className="relative z-10">
               <div className="flex items-center gap-2">
                 <p className="dashboard-kicker kpi-strip-label text-[15px] sm:text-base">{priorityMetricTitle}</p>
                 {supportsReserveToggle ? <ReserveModeTooltip strategy={activeStrategy} includeReserves={includeReserves} /> : null}
               </div>
               {priorityMetricSubtitle ? <p className="dashboard-meta mt-1 text-sm">{priorityMetricSubtitle}</p> : null}
-              <span className="dashboard-pill absolute right-0 top-0 whitespace-nowrap">{activeStrategyLabel}</span>
+              <span className="sr-only">{activeStrategyLabel}</span>
             </div>
 
             <div className="relative z-10 mt-3 flex flex-col gap-3">
@@ -5295,6 +5344,7 @@ export default function HomePage() {
         input={model}
         holdYears={model.assumptions.holdYears}
         visibleStrategies={compactCompareSelection}
+        onCompleteStrategy={openComparisonInputs}
         inlineModelingViews
         lockBoardOpen
       />
@@ -5602,6 +5652,13 @@ export default function HomePage() {
       className="mobile-bottom-nav section-shell section-shell-input fixed inset-x-3 bottom-3 z-[120] rounded-2xl p-2 shadow-soft backdrop-blur"
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 0.5rem)' }}
     >
+      {compactMode === 'inputs' && compactReadiness.ready && !financingNotice ? (
+        <button type="button" className="mobile-build-readout" onClick={() => setCompactMode('results')} aria-label={`View results: ${compactReadoutTitle}, ${formattedPriorityMetricValue}`}>
+          <span>{compactReadoutTitle}</span>
+          <strong className={priorityMetricValue >= 0 ? 'priority-metric-positive' : undefined} style={priorityMetricNegativeStyle}>{formattedPriorityMetricValue}</strong>
+          <span aria-hidden="true">›</span>
+        </button>
+      ) : null}
       <div className="grid grid-cols-3 gap-2">
         {(['inputs', 'results', 'compare'] as CompactMode[]).map((mode) => {
           const isActive = compactMode === mode;
@@ -5978,8 +6035,8 @@ export default function HomePage() {
     { label: model.purchase.ownershipMode === 'owned' ? 'Original basis' : 'Purchase', value: currencyFormatter.format(model.purchase.ownershipMode === 'owned' ? model.purchase.ownedPurchasePrice : model.purchase.purchasePrice) },
     { label: 'ARV', value: currencyFormatter.format(model.purchase.arv) },
     { label: 'Rehab', value: currencyFormatter.format(model.purchase.rehabBudget) },
-    { label: 'Total invested', value: currencyFormatter.format(getTotalCashInvested(activeOutput)) },
-    { label: 'Monthly CF', value: currencyFormatter.format(activeOutput.monthlyCashFlow) }
+    { requiresValidFinancing: true, label: 'Total invested', value: currencyFormatter.format(getTotalCashInvested(activeOutput)) },
+    { requiresValidFinancing: true, label: isLongTermTurnaroundActive ? 'After rehab / mo' : 'Monthly CF', value: currencyFormatter.format(activeOutput.monthlyCashFlow) }
   ];
   const spreadsheetDigestItems = visibleDigestContent?.items ?? [];
   const spreadsheetDigestLabel =
@@ -6002,7 +6059,7 @@ export default function HomePage() {
             <h2 className="sheet-deal-title">{activeDealDisplayName}</h2>
           </div>
           <div className="sheet-summary-grid" aria-label="Deal summary">
-            {spreadsheetSummaryItems.filter(item => !financingNotice || !['Total invested', 'Monthly CF'].includes(item.label)).map((item) => (
+            {spreadsheetSummaryItems.filter(item => !financingNotice || !item.requiresValidFinancing).map((item) => (
               <div key={`sheet-summary-${item.label}`} className="sheet-summary-cell">
                 <p className="sheet-cell-label">{item.label}</p>
                 <p className="sheet-cell-value">{item.value}</p>
@@ -6314,7 +6371,7 @@ export default function HomePage() {
   );
 
   return (
-    <main className={`app-shell-fade relative isolate min-h-screen overflow-x-clip px-3 py-5 sm:px-4 md:px-5 lg:px-6 xl:px-8 2xl:px-10${isLightMode ? ' theme-light' : ''}`}>
+    <main className={`app-shell-fade relative isolate min-h-screen overflow-x-clip px-3 py-5 sm:px-4 md:px-5 lg:px-6 xl:px-8 2xl:px-10${isLightMode ? ' theme-light' : ''}${isMobileViewport && workspaceViewMode === 'studio' && compactMode === 'inputs' ? ' compact-build' : ''}`}>
       <div className="relative z-10 mx-auto max-w-[112rem] space-y-5">
         {isMobileViewport ? (
           <header className={`app-header-shell section-shell section-shell-utility relative z-[70] rounded-2xl p-4 shadow-soft backdrop-blur${isHeaderModalOpen ? ' pointer-events-none' : ''}`}>
@@ -6742,6 +6799,7 @@ export default function HomePage() {
           <p className="desktop-builder-control-label">Analyze this deal as</p>
           <div ref={desktopStrategyTabsRef} className="desktop-builder-strategy-row">
             <StrategyTabs
+              foldQuickScan={desktopWorkspaceMode === 'build'}
               active={activeStrategy}
               onChange={openDesktopStrategyWorkspace}
               longTermTurnaroundEnabled={model.longTerm.turnaround.enabled}
@@ -6764,7 +6822,7 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section ref={desktopResultsSectionRef} className="desktop-outcome-ribbon section-shell section-shell-projection accent-edge accent-edge-projection isolate overflow-hidden rounded-2xl p-3 shadow-soft xl:p-4">
+        <section ref={desktopResultsSectionRef} data-workspace={desktopWorkspaceMode} className="desktop-outcome-ribbon section-shell section-shell-projection accent-edge accent-edge-projection isolate overflow-hidden rounded-2xl p-3 shadow-soft xl:p-4">
           {!compactReadiness.ready ? (
             <div className="decision-empty-state decision-empty-state-centered" aria-live="polite">
               <div>
@@ -6873,6 +6931,7 @@ export default function HomePage() {
                   >
                     {formattedPriorityMetricValue}
                   </p>
+
                 </div>
               </div>
             </div>
@@ -6882,7 +6941,13 @@ export default function HomePage() {
             </div>
 
             <div className="desktop-outcome-actions">
-              {activeStrategy === 'purchase' && commercialSummary ? (
+              {isLongTermTurnaroundActive && desktopWorkspaceMode === 'build' ? (
+                <div className="turnaround-peek">
+                  <span className="dashboard-kicker">After rehab</span>
+                  <p><strong>{turnaroundForecastLabel}</strong><span> / mo</span></p>
+                  <button type="button" className="after-rehab-shortcut" onClick={() => setDesktopWorkspaceMode('projection')}>View projection <span aria-hidden="true">›</span></button>
+                </div>
+              ) : activeStrategy === 'purchase' && commercialSummary ? (
                 <section className="results-hero-support">
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -6929,7 +6994,7 @@ export default function HomePage() {
           </div>
           ) : null}
         </section>
-        <div
+        {desktopWorkspaceMode === 'projection' ? <div
           className={[
             'scenario-digest-collapse',
             scenarioDigestPanel.open ? 'scenario-digest-collapse-open scenario-digest-collapse-revealed' : '',
@@ -7124,7 +7189,7 @@ export default function HomePage() {
             ) : null}
             </div>
           ) : null}
-        </div>
+        </div> : null}
 
         <div ref={desktopPostDigestFlowRef} className="scenario-flip-flow">
           <div className="desktop-workspace-switcher">

@@ -7139,3 +7139,43 @@ textarea {
 .sensitivity-inputs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; }
 .sensitivity-inputs label { min-width: 0; }
 .sensitivity-inputs input { display: block; width: 100%; min-width: 0; padding: .35rem .5rem; border: 1px solid var(--dc-line-soft); border-radius: .35rem; }
+
+/* Classic workspace: keep the native panels, expose detail only where it is useful. */
+.build-quick-scan summary { width:fit-content; cursor:pointer; font-size:.86rem; color:var(--dc-text); }
+.build-quick-scan summary span { margin-inline-start:.65rem; font-size:.76rem; font-weight:500; color:var(--dc-muted); }
+.build-quick-scan[open] .quick-scan-points { margin-top:.45rem; }
+.after-rehab-shortcut { align-self:flex-start; color:var(--dc-text); font-size:.8rem; font-weight:600; text-decoration:underline; text-underline-offset:.2em; font-variant-numeric:tabular-nums; }
+.theme-light .priority-metric-positive { color:#166646; }
+.comparison-missing-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; padding:.75rem .25rem; margin-bottom:.5rem; border-block:1px solid var(--dc-line-soft); }
+.mobile-build-readout { display:flex; gap:.55rem; align-items:center; width:100%; min-height:2.75rem; padding:0 .5rem; margin-bottom:.45rem; border-bottom:1px solid var(--dc-line-soft); font-size:.78rem; color:var(--dc-muted); text-align:left; }
+.mobile-build-readout strong { margin-inline-start:auto; font-size:1.06rem; font-variant-numeric:tabular-nums; }
+.compact-purchase-heading { display:flex; align-items:center; justify-content:space-between; gap:.45rem; margin-bottom:.4rem; }
+.compact-purchase-heading button { min-height:2.75rem; }
+.theme-light [data-kpi-sign='positive'] { color:#166646 !important; }
+.theme-light [data-kpi-sign='negative'], .theme-light [data-testid='kpi-priority-metric']:not(.priority-metric-positive), .theme-light .mobile-build-readout strong:not(.priority-metric-positive) { color:#9d3947 !important; }
+.turnaround-peek { display:flex; flex-direction:column; justify-content:center; align-items:flex-start; gap:.55rem; border-inline-start:1px solid var(--dc-line-soft); padding-inline:clamp(1.1rem,2vw,2.4rem); }
+.turnaround-peek p { margin:0; font-variant-numeric:tabular-nums; }
+.turnaround-peek strong { color:var(--dc-text); font-size:1.36rem; }
+.turnaround-peek p span { color:var(--dc-muted); font-size:.85rem; }
+.turnaround-peek .after-rehab-shortcut { min-height:2rem; text-decoration:none; color:var(--dc-text); }
+.turnaround-peek .after-rehab-shortcut:hover { text-decoration:underline; }
+.mobile-stats-rows > div + div { border-top:1px solid var(--dc-line-soft); }
+.mobile-stats-ledger .kpi-strip-card { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:.15rem .65rem; padding:.62rem .35rem; font-variant-numeric:tabular-nums; }
+.mobile-stats-ledger .kpi-strip-card > div:first-child { justify-content:flex-start; }
+.mobile-stats-ledger .kpi-strip-card > p { margin:0; text-align:right; }
+.mobile-stats-ledger .kpi-strip-card > div:last-child:not(:first-child) { grid-column:1 / -1; justify-content:space-between; }
+.priority-kpi-value, .desktop-outcome-kpi-strip p { font-variant-numeric:tabular-nums; }
+.results-hero-main:has(.cashflow-ribbon-mask) { padding-bottom:2.65rem; }
+.results-hero-main .cashflow-ribbon-mask { height:1.35rem; bottom:.48rem; }
+.theme-light .desktop-input-section-tab[data-completion='complete'] .desktop-input-section-status { color:#236443; }
+@media (min-width:1200px) {
+  .desktop-outcome-ribbon[data-workspace='build']:has(.turnaround-peek) { --desktop-outcome-height:10.5rem; }
+  .desktop-outcome-ribbon[data-workspace='build']:has(.turnaround-peek) .priority-kpi-stable { min-height:10.5rem; }
+}
+@media (max-width:1199px) {
+  .compact-build { padding-top:.6rem; padding-bottom:9rem; }
+  .compact-build > div.mx-auto > :not([hidden]) ~ :not([hidden]) { margin-top:.65rem; }
+  .compact-build header.app-header-shell { padding-block:.7rem; }
+  .compact-build header .space-y-3 > :empty, .compact-build header .space-y-3 > :has(> .mobile-header-action-grid[aria-hidden="true"]) { display:none; }
+  .compact-build #compact-input-panel-core input[type="number"], .compact-build #compact-input-panel-core select { min-height:44px; font-size:16px; }
+}

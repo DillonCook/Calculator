@@ -48,15 +48,20 @@ describe('deal workout layout', () => {
     expect(properties).not.toContain('max-height:var(--desktop-outcome-height)');
   });
 
-  it('keeps a 13.5rem minimum across every desktop breakpoint', () => {
+  it('preserves the workout minimum at every breakpoint; only the Build forecast without a workout card may be shorter', () => {
     const root = postcss.parse(readStylesheet());
-    const values: string[] = [];
+    const rules: Array<[string, string]> = [];
 
     root.walkDecls('--desktop-outcome-height', (declaration) => {
-      values.push(declaration.value);
+      const owner = declaration.parent;
+      if (owner?.type !== 'rule') throw new Error('Expected a scoped rule for outcome height');
+      rules.push([owner.selector, declaration.value]);
     });
 
-    expect(values).toEqual(['13.5rem']);
+    expect(rules).toEqual([
+      ['.desktop-outcome-ribbon', '13.5rem'],
+      [".desktop-outcome-ribbon[data-workspace='build']:has(.turnaround-peek)", '10.5rem']
+    ]);
   });
 
   it('keeps the embedded Quick Scan in its normal layout', () => {
